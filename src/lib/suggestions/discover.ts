@@ -11,6 +11,8 @@ export interface SuggestionSources {
   community(): Promise<Candidate[] | null>;
   /** Books in Dogear's own catalogue in one genre. */
   catalogue(genre: string): Promise<Candidate[] | null>;
+  /** Books in Dogear's own catalogue by one author (a database query, not an external lookup). */
+  catalogueAuthor?(name: string): Promise<Candidate[] | null>;
   /** Subject headings for a shelved book that has none stored yet. */
   workSubjects(olWorkId: string): Promise<string[] | null>;
 }
@@ -36,6 +38,7 @@ export async function discoverCandidates(profile: TasteProfile, sources: Suggest
     ...seeds.authors.map((a) => () => sources.author(a)),
     () => sources.community(),
     ...seeds.genres.slice(0, LIMITS.catalogueGenres).map((g) => () => sources.catalogue(g)),
+    ...(sources.catalogueAuthor ? seeds.authors.map((a) => () => sources.catalogueAuthor!(a)) : []),
   ];
 
   let failed = 0;

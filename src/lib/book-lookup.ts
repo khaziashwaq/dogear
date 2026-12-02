@@ -1,7 +1,8 @@
 import "server-only";
 import { cache } from "react";
 import { getStore } from "@/lib/auth";
-import { getOpenLibraryWork } from "@/lib/openlibrary";
+import { signBook } from "@/lib/book-sig";
+import { OpenLibraryUnavailable, getOpenLibraryWork } from "@/lib/openlibrary";
 import type { Book } from "@/lib/types";
 import { isOlWorkId } from "@/lib/utils";
 
@@ -15,7 +16,25 @@ export const lookupBook = cache(async (key: string, edition?: string | null): Pr
     const saved = await store.getBookByOlWorkId(key);
     if (saved) return saved;
     const remote = await getOpenLibraryWork(key, edition);
-    return remote ? { ...remote, id: null, slug: null } : null;
+    return remote ? signBook<Book>({ ...remote, id: null, slug: null }) : null;
   }
   return store.getBookBySlug(key.toLowerCase());
+});
+
+/**
+ * For the book page: as lookupBook, but patient with Open Library (the page streams a skeleton meanwhile),
+ * and "unavailable" when it didn't answer, so a slow Open Library isn't reported as "Book not found".
+ */
+export const lookupBookPage = cache(async (key: string, edition?: string | null): Promise<Book | null | "unavailable"> => {
+  if (!isOlWorkId(key)) return lookupBook(key, edition);
+  const store = await getStore();
+  const saved = await store.getBookByOlWorkId(key);
+  if (saved) return saved;
+  try {
+    const remote = await getOpenLibraryWork(key, edition, 12_000, { strict: true });
+    return remote ? signBook<Book>({ ...remote, id: null, slug: null }) : null;
+  } catch (e) {
+    if (e instanceof OpenLibraryUnavailable) return "unavailable";
+    throw e;
+  }
 });

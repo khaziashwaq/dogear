@@ -49,7 +49,7 @@ import type {
   SuggestionStatus,
   TasteEntry,
 } from "@/lib/types";
-import { normaliseRating, slugify } from "@/lib/utils";
+import { bookMatchKey, normaliseRating, parseIsbn, searchWords, slugify } from "@/lib/utils";
 import { AuthError, NotFoundError, ValidationError, computeHistogram, type DataStore } from "../store";
 import { removeDemoUploads } from "./uploads";
 import { buildRecap, buildStats, checkSuggestionInputs, cleanShelves, closedKeys, compatibilityScore, similarityScore, sortShelf, toSuggestion } from "../shared";
@@ -111,6 +111,10 @@ export class DemoStore implements DataStore {
     if (vis === "public") return true;
     if (!this.viewerId) return false;
     return vis === "followers" && this.follows(this.viewerId, ownerId);
+  }
+  /** Shelf rows the viewer may see: everyone's, except across a block either way (the user_books policy). */
+  private get shelfRows() {
+    return this.db.userBooks.filter((u) => u.userId === this.viewerId || !this.blockedBetween(u.userId, this.viewerId));
   }
   private blockedBetween(a: string | null, b: string | null) {
     if (!a || !b) return false;
@@ -325,9 +329,11 @@ export class DemoStore implements DataStore {
   }
   async upsertBook(input: BookInput) {
     this.me();
-    const existing = this.db.books.find(
-      (b) => (input.olWorkId && b.olWorkId === input.olWorkId) || (input.isbn13 && b.isbn13 === input.isbn13),
-    );
+    const key = bookMatchKey(input);
+    const existing =
+      this.db.books.find((b) => (input.olWorkId && b.olWorkId === input.olWorkId) || (input.isbn13 && b.isbn13 === input.isbn13)) ??
+      // Another printing (or Open Library's duplicate record) of a book we already have.
+      this.db.books.find((b) => bookMatchKey(b) === key);
     if (existing) return toBook(existing);
     let slug = slugify(`${input.title} ${input.authors[0] ?? ""}`);
     if (this.db.books.some((b) => b.slug === slug)) slug = `${slug}-${input.olWorkId?.toLowerCase() ?? newId().slice(0, 6)}`;
@@ -337,10 +343,17 @@ export class DemoStore implements DataStore {
     return toBook(row);
   }
   async searchBooks(q: string, limit = 20) {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return [];
+    // Same rules as the Supabase store: an ISBN however it's typed, otherwise every word somewhere in
+    // the title, subtitle or authors.
+    const isbn = parseIsbn(q);
+    const words = searchWords(q);
+    if (!isbn && !words.length) return [];
     return this.db.books
-      .filter((b) => b.title.toLowerCase().includes(needle) || b.authors.some((a) => a.toLowerCase().includes(needle)) || b.isbn13 === needle)
+      .filter((b) => {
+        if (isbn) return b.isbn13 === isbn.isbn13 || (isbn.isbn10 != null && b.isbn10 === isbn.isbn10);
+        const text = `${b.title} ${b.subtitle ?? ""} ${b.authors.join(" ")}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      })
       .slice(0, limit)
       .map(toBook);
   }
@@ -368,7 +381,7 @@ export class DemoStore implements DataStore {
     return out;
   }
   async getBookStats(bookId: string): Promise<BookStats> {
-    const rows = this.db.userBooks.filter((u) => u.bookId === bookId);
+    const rows = this.shelfRows.filter((u) => u.bookId === bookId);
     const rated = rows.filter((r) => r.rating != null);
     return {
       avgRating: rated.length ? Math.round((rated.reduce((s, r) => s + (r.rating ?? 0), 0) / rated.length) * 100) / 100 : null,
@@ -380,7 +393,7 @@ export class DemoStore implements DataStore {
     };
   }
   async getBookReaders(bookId: string, limit = 24): Promise<BookReader[]> {
-    return this.db.userBooks
+    return this.shelfRows
       .filter((u) => u.bookId === bookId && u.status)
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
       .slice(0, limit)
@@ -597,7 +610,7 @@ export class DemoStore implements DataStore {
     return this.userBook(row);
   }
   async getShelf(userId: string, query: ShelfQuery) {
-    let rows = this.db.userBooks.filter((u) => u.userId === userId);
+    let rows = this.shelfRows.filter((u) => u.userId === userId);
     if (query.status) rows = rows.filter((u) => u.status === query.status);
     if (query.favourites) rows = rows.filter((u) => u.isFavourite);
     if (query.shelf) rows = rows.filter((u) => u.shelves.includes(query.shelf!));
@@ -605,7 +618,7 @@ export class DemoStore implements DataStore {
     return sortShelf(rows.map((r) => this.userBook(r)), query.sort ?? "recent");
   }
   async getShelfSummary(userId: string): Promise<ShelfSummary> {
-    const rows = this.db.userBooks.filter((u) => u.userId === userId);
+    const rows = this.shelfRows.filter((u) => u.userId === userId);
     const custom = new Map<string, number>();
     rows.forEach((r) => r.shelves.forEach((s) => custom.set(s, (custom.get(s) ?? 0) + 1)));
     return {
@@ -620,7 +633,7 @@ export class DemoStore implements DataStore {
     };
   }
   async getFavouriteBooks(userId: string, limit = 4) {
-    return this.db.userBooks
+    return this.shelfRows
       .filter((u) => u.userId === userId && u.isFavourite)
       .sort((a, b) => ((a.favouritedAt ?? "") < (b.favouritedAt ?? "") ? 1 : -1))
       .slice(0, limit)
@@ -654,6 +667,7 @@ export class DemoStore implements DataStore {
   }
   async deleteSession(id: string) {
     const me = this.me();
+    if (!this.db.sessions.some((s) => s.id === id && s.userId === me)) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     this.db.sessions = this.db.sessions.filter((s) => !(s.id === id && s.userId === me));
     this.commit();
   }
@@ -697,7 +711,7 @@ export class DemoStore implements DataStore {
   async deleteReview(id: string) {
     const me = this.me();
     const row = this.db.reviews.find((r) => r.id === id && r.userId === me);
-    if (!row) return;
+    if (!row) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     this.db.reviews = this.db.reviews.filter((r) => r.id !== id);
     this.removePosts((p) => p.reviewId === id);
     this.commit();
@@ -775,7 +789,7 @@ export class DemoStore implements DataStore {
   }
   async deleteQuote(id: string) {
     const me = this.me();
-    if (!this.db.quotes.some((q) => q.id === id && q.userId === me)) return;
+    if (!this.db.quotes.some((q) => q.id === id && q.userId === me)) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     this.db.quotes = this.db.quotes.filter((q) => q.id !== id);
     this.removePosts((p) => p.quoteId === id);
     this.commit();
@@ -872,6 +886,7 @@ export class DemoStore implements DataStore {
   }
   async removeBookFromList(listId: string, bookId: string) {
     this.ownList(listId);
+    if (!this.db.listBooks.some((lb) => lb.listId === listId && lb.bookId === bookId)) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     this.db.listBooks = this.db.listBooks.filter((lb) => !(lb.listId === listId && lb.bookId === bookId));
     this.commit();
   }
@@ -947,7 +962,7 @@ export class DemoStore implements DataStore {
   async deletePost(id: string) {
     const me = this.me();
     const row = this.db.posts.find((p) => p.id === id && p.userId === me);
-    if (!row) return;
+    if (!row) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     // Deleting a shareable entity's post deletes the entity too (mirrors ON DELETE CASCADE from the entity side).
     if (row.reviewId) return this.deleteReview(row.reviewId);
     if (row.quoteId) return this.deleteQuote(row.quoteId);
@@ -1073,12 +1088,13 @@ export class DemoStore implements DataStore {
   async deleteComment(id: string) {
     const me = this.me();
     const c = this.db.comments.find((x) => x.id === id);
-    if (!c) return;
+    if (!c) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     const p = this.db.posts.find((x) => x.id === c.postId);
     if (c.userId !== me && p?.userId !== me) throw new AuthError("You can only delete your own comments.");
-    const doomed = new Set([id, ...this.db.comments.filter((x) => x.parentId === id).map((x) => x.id)]);
-    this.db.comments = this.db.comments.filter((x) => !doomed.has(x.id));
-    this.db.notifications = this.db.notifications.filter((n) => !n.commentId || !doomed.has(n.commentId));
+    // Replies stay, as top-level comments (comments.parent_id is ON DELETE SET NULL).
+    this.db.comments = this.db.comments.filter((x) => x.id !== id);
+    for (const r of this.db.comments) if (r.parentId === id) r.parentId = null;
+    this.db.notifications = this.db.notifications.filter((n) => n.commentId !== id);
     this.commit();
   }
 
@@ -1209,6 +1225,7 @@ export class DemoStore implements DataStore {
   }
   async deleteInvite(code: string) {
     const me = this.me();
+    if (!(this.db.invites ?? []).some((i) => i.code === code && i.inviterId === me)) throw new NotFoundError("That's already gone, or it isn't yours to change.");
     this.db.invites = (this.db.invites ?? []).filter((i) => !(i.code === code && i.inviterId === me));
     this.commit();
   }
@@ -1480,7 +1497,9 @@ export class DemoStore implements DataStore {
     const reposts = new Set(db.posts.filter((p) => p.repostOfId && myPosts.has(p.repostOfId)).map((p) => p.id));
     const goneP = new Set([...myPosts, ...reposts]);
     const myComments = new Set(db.comments.filter((c) => c.userId === me || goneP.has(c.postId)).map((c) => c.id));
-    db.comments = db.comments.filter((c) => !myComments.has(c.id) && !(c.parentId && myComments.has(c.parentId)));
+    db.comments = db.comments.filter((c) => !myComments.has(c.id));
+    // Other readers' replies to this reader's comments stay (ON DELETE SET NULL).
+    for (const c of db.comments) if (c.parentId && myComments.has(c.parentId)) c.parentId = null;
     db.posts = db.posts.filter((p) => !goneP.has(p.id));
     db.likes = db.likes.filter((l) => l.userId !== me && !goneP.has(l.postId));
     db.bookmarks = db.bookmarks.filter((b) => b.userId !== me && !goneP.has(b.postId));
@@ -1520,7 +1539,7 @@ export class DemoStore implements DataStore {
   async compatibility(otherId: string): Promise<Compatibility | null> {
     if (!this.viewerId || otherId === this.viewerId) return null;
     const mine = this.db.userBooks.filter((u) => u.userId === this.viewerId && u.status && u.status !== "want_to_read");
-    const theirs = new Map(this.db.userBooks.filter((u) => u.userId === otherId && u.status && u.status !== "want_to_read").map((u) => [u.bookId, u]));
+    const theirs = new Map(this.shelfRows.filter((u) => u.userId === otherId && u.status && u.status !== "want_to_read").map((u) => [u.bookId, u]));
     const me = this.db.profiles.find((p) => p.id === this.viewerId)!;
     const other = this.db.profiles.find((p) => p.id === otherId);
     if (!other) return null;

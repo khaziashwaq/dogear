@@ -28,7 +28,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-20 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-8">
+      {/* One live region for every toast. (Each toast also being role=alert/status made screen readers read it twice.) */}
+      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-20 z-[90] flex flex-col items-center gap-2 px-4 lg:bottom-8">
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div
@@ -39,7 +40,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               className={`pointer-events-auto flex max-w-sm items-center gap-4 border px-4 py-2.5 text-sm shadow-[var(--shadow-lift)] ${
                 t.tone === "error" ? "border-burgundy bg-burgundy text-paper" : "border-ink bg-ink text-paper"
               }`}
-              role={t.tone === "error" ? "alert" : "status"}
             >
               <span>{t.message}</span>
               {t.action && (

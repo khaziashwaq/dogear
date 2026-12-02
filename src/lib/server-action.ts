@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { AuthError, NotFoundError, RateLimitError, ValidationError } from "@/lib/data/store";
 import type { Result } from "@/lib/action-result";
+import { verifyBookSig } from "@/lib/book-sig";
 import { getOpenLibraryWork } from "@/lib/openlibrary";
 import type { DataStore } from "@/lib/data/store";
 import type { BookInput, SavedBook } from "@/lib/types";
@@ -46,17 +47,21 @@ export const bookRefSchema = z.object({
   id: z.string().min(1).nullable().optional(),
   olWorkId: z.string().regex(/^OL\d+W$/).nullable().optional(),
   fallback: bookInputSchema.optional(),
+  /** The server's signature on `fallback` (lib/book-sig.ts): without it, the copy isn't trusted. */
+  sig: z.string().max(100).nullable().optional(),
 });
 export type BookRefInput = z.input<typeof bookRefSchema>;
 
 /**
  * Turn a reference from the client into a catalogue book, adding it from Open Library
- * the first time anyone interacts with it. The canonical work metadata is fetched
- * server-side; the client's copy is only used if Open Library is unreachable.
+ * the first time anyone interacts with it.
  *
- * `fast`: Open Library often takes several seconds per call, so for a quick shelf move save the book
- * straight away from the search result the reader picked, then replace its details with the canonical
- * record once the response has gone out. Only the slug, made from the search result's title, is kept.
+ * The catalogue is shared, so what the browser sends is never written to it on trust: only a copy the
+ * server itself fetched from Open Library and signed (search results, book pages) counts. Anything else
+ * is looked up on Open Library again, and if that fails the book isn't added.
+ *
+ * `fast`: Open Library often takes several seconds per call, so for a quick shelf move a signed copy is
+ * saved straight away, then replaced with the canonical work record once the response has gone out.
  */
 export async function resolveBook(store: DataStore, raw: BookRefInput, opts: { fast?: boolean } = {}): Promise<SavedBook> {
   const ref = bookRefSchema.parse(raw);
@@ -69,17 +74,17 @@ export async function resolveBook(store: DataStore, raw: BookRefInput, opts: { f
   const olWorkId = ref.olWorkId;
   const existing = await store.getBookByOlWorkId(olWorkId);
   if (existing) return existing;
-  const fallback = ref.fallback ? { ...ref.fallback, olWorkId } : null;
+  const signed = ref.fallback && ref.fallback.olWorkId === olWorkId && verifyBookSig(ref.fallback, ref.sig) ? ref.fallback : null;
 
-  if (opts.fast && fallback) {
-    const saved = await store.upsertBook(fallback);
-    // upsertBook returns an existing row on an ISBN match; only enrich a row for this work. Always enrich, even
-    // when the client sent a description: subjects and moods only come from the server's own fetch.
+  if (opts.fast && signed) {
+    const saved = await store.upsertBook(signed);
+    // upsertBook returns an existing row on an ISBN or title match; only enrich a row for this work. Always
+    // enrich: the description, subjects and moods only come from the server's fetch of the work record.
     if (saved.olWorkId === olWorkId) {
       after(async () => {
         try {
-          const remote = await getOpenLibraryWork(olWorkId, fallback.olEditionId, 15_000);
-          if (remote) await store.fillBookDetails(saved.id, mergeFallback(remote, fallback));
+          const remote = await getOpenLibraryWork(olWorkId, signed.olEditionId, 15_000);
+          if (remote) await store.fillBookDetails(saved.id, mergeFallback(remote, signed));
         } catch (err) {
           console.warn("[dogear] background book details failed", olWorkId, err);
         }
@@ -88,9 +93,9 @@ export async function resolveBook(store: DataStore, raw: BookRefInput, opts: { f
     return saved;
   }
 
-  const remote = await getOpenLibraryWork(olWorkId, fallback?.olEditionId);
-  const input = remote ? mergeFallback(remote, fallback) : fallback;
-  if (!input) throw new NotFoundError("Couldn't load that book from Open Library.");
+  const remote = await getOpenLibraryWork(olWorkId, ref.fallback?.olEditionId, 8_000);
+  const input = remote ? mergeFallback(remote, signed) : signed;
+  if (!input) throw new NotFoundError("Couldn't load that book from Open Library. Please try again in a moment.");
   return store.upsertBook(input);
 }
 

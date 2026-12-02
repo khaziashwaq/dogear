@@ -11,10 +11,11 @@ import { buttonClass } from "@/components/ui/button";
 import { ShareImages } from "@/components/review/review-share";
 import { ShareButton } from "@/components/ui/share-button";
 import { getStore, getViewer } from "@/lib/auth";
+import { lookupList } from "@/lib/entity-lookup";
 import { formatDate, plural } from "@/lib/utils";
 
 export async function generateMetadata({ params }: PageProps<"/lists/[id]">): Promise<Metadata> {
-  const list = await (await getStore()).getList((await params).id);
+  const list = await lookupList((await params).id);
   if (!list) return { title: "List not found" };
   const card = `/lists/${list.id}/card?format=og`;
   return {
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: PageProps<"/lists/[id]">): Pr
 
 export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   const [store, viewer] = await Promise.all([getStore(), getViewer()]);
-  const list = await store.getList((await params).id);
+  const list = await lookupList((await params).id);
   if (!list) notFound();
   const own = viewer?.id === list.userId;
   const [post, comments] = list.postId ? await Promise.all([store.getPost(list.postId), store.listComments(list.postId)]) : [null, []];

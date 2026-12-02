@@ -9,6 +9,7 @@ import {
   useDroppable,
   useSensor,
   useSensors,
+  type Announcements,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -16,7 +17,7 @@ import {
 import { motion, useReducedMotion } from "framer-motion";
 import { MoreHorizontal, Plus } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import { setShelfStatusAction, undoShelfMoveAction } from "@/app/actions/books";
 import { BookCover } from "@/components/book/book-cover";
 import { BookPicker } from "@/components/book/book-picker";
@@ -27,7 +28,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { bookHref, bookRef } from "@/lib/book-ref";
 import type { Book, ShelfMoveOptions, ShelfStatus, ShelfUndo, UserBook } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
+import { cn, plural } from "@/lib/utils";
 import { ShelfMenu } from "./shelf-menu";
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -51,6 +53,10 @@ function isHome(s: ShelfStatus | null): s is HomeShelfKey {
   return s === "read" || s === "reading" || s === "want_to_read";
 }
 
+// The home page remounts this component with fresh data after each server refresh (it's keyed on the
+// shelves' contents). Whatever control had keyboard focus (say a book's ⋯ menu) gets it back afterwards.
+let carriedFocus: string | null = null;
+
 export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelves; allShelvesHref: string; /** The reading-goal line, shown in the top row. */ goal?: ReactNode }) {
   const [shelves, setShelves] = useState<Shelves>(initial);
   const [pending, setPending] = useState<Set<string>>(new Set());
@@ -67,6 +73,48 @@ export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelve
   const toast = useToast();
   const reduce = useReducedMotion();
   const justDropped = useRef<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // The bookcase control a keyboard user last focused (a book's ⋯ menu). A move re-renders that book on
+  // another shelf, so its old button disappears: focus follows it to the new one. Pointer users are left alone.
+  const lastFocus = useRef<string | null>(null);
+  const refocus = useCallback((key: string | null = lastFocus.current) => {
+    if (!key) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      document.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    });
+  }, []);
+  useEffect(() => {
+    const el = root.current;
+    const onFocus = (e: FocusEvent) => {
+      lastFocus.current = (e.target as HTMLElement).closest<HTMLElement>("[data-focus-key]")?.dataset.focusKey ?? null;
+    };
+    const onPointer = () => (lastFocus.current = null);
+    el?.addEventListener("focusin", onFocus);
+    document.addEventListener("pointerdown", onPointer, true);
+    // Carried over from the instance this one replaced (see carriedFocus).
+    const carried = carriedFocus;
+    carriedFocus = null;
+    if (carried) {
+      lastFocus.current = carried;
+      refocus(carried);
+    }
+    return () => {
+      el?.removeEventListener("focusin", onFocus);
+      document.removeEventListener("pointerdown", onPointer, true);
+    };
+  }, [refocus]);
+  // After every change to the shelves (a move, its rollback, the server's copy) has been committed.
+  useEffect(() => refocus(), [shelves, refocus]);
+  // Runs before React removes this instance's DOM, so the focused control is still there to read.
+  useLayoutEffect(() => {
+    const el = root.current;
+    return () => {
+      const active = document.activeElement as HTMLElement | null;
+      const inside = active && el?.contains(active) ? active.closest<HTMLElement>("[data-focus-key]")?.dataset.focusKey ?? null : null;
+      carriedFocus = inside ?? (!active || active === document.body ? lastFocus.current : null);
+    };
+  }, []);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -89,7 +137,7 @@ export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelve
   const undo = useCallback(
     (record: ShelfUndo, title: string) =>
       start(async () => {
-        const res = await undoShelfMoveAction(record);
+        const res = await callAction(undoShelfMoveAction, record);
         if (!res.ok) return toast(res.error, "error");
         setAnnouncement(`${title} put back`);
         toast(`${title} put back`);
@@ -124,7 +172,7 @@ export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelve
       setAnnouncement(said);
 
       start(async () => {
-        const res = await setShelfStatusAction(bookRef(ub.book), to, opts);
+        const res = await callAction(setShelfStatusAction, bookRef(ub.book), to, opts);
         setPending((p) => {
           const n = new Set(p);
           n.delete(bookId);
@@ -178,7 +226,7 @@ export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelve
   const add = (book: Book) => {
     setPicking(false);
     start(async () => {
-      const res = await setShelfStatusAction(bookRef(book), "want_to_read");
+      const res = await callAction(setShelfStatusAction, bookRef(book), "want_to_read");
       if (!res.ok) return toast(res.error, "error");
       const { userBook, book: saved } = res.data;
       if (!userBook) return;
@@ -196,8 +244,26 @@ export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelve
 
   const total = shelves.read.length + shelves.reading.length + shelves.want_to_read.length;
 
+  // dnd-kit's own screen-reader messages name items by id ("Draggable item 65f6d826-… was dropped over
+  // droppable area want_to_read"). Say it in words; the move itself is announced by `announcement` above.
+  const titleOf = (id: string | number) => locate(String(id))?.[1].book.title ?? "The book";
+  const shelfName = (id: string | number | undefined) => (id && isHome(id as ShelfStatus) ? `the ${LABEL[id as HomeShelfKey]} shelf` : null);
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${titleOf(active.id)}.`,
+    onDragOver: ({ active, over }) => (shelfName(over?.id) ? `${titleOf(active.id)} is over ${shelfName(over?.id)}.` : `${titleOf(active.id)} is not over a shelf.`),
+    onDragEnd: ({ over }) => (over ? undefined : "Put down where it was."),
+    onDragCancel: ({ active }) => `Stopped moving ${titleOf(active.id)}. It's back where it was.`,
+  };
+
   return (
-    <DndContext sensors={sensors} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => (setDragging(null), setOver(null))}>
+    <DndContext
+      sensors={sensors}
+      accessibility={{ announcements }}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => (setDragging(null), setOver(null))}
+    >
       <p aria-live="polite" className="sr-only">{announcement}</p>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="text-xs text-ink-soft sm:text-sm">
@@ -214,7 +280,7 @@ export function HomeShelves({ initial, allShelvesHref, goal }: { initial: Shelve
       </div>
 
       {/* the bookcase */}
-      <div className="relative -mx-4 sm:mx-0">
+      <div ref={root} className="relative -mx-4 sm:mx-0">
         <div aria-hidden className="bookcase-cornice relative z-10 h-3 rounded-t-[3px] sm:-mx-3 sm:h-4" />
         <div className="relative flex">
           <div aria-hidden className="bookcase-wood w-2 shrink-0 sm:w-4" />
@@ -352,7 +418,8 @@ function ShelfCompartment({
       <header className="flex w-8 shrink-0 items-center justify-center border-r border-line md:w-12">
         <h2 id={headingId} className="rotate-180 font-serif text-lg leading-none [writing-mode:vertical-rl] md:text-2xl">
           {shelf.label}
-          <span className="ml-1.5 align-middle font-mono text-[0.65rem] text-ink-soft md:text-xs">{books.length}</span>
+          <span aria-hidden className="ml-1.5 align-middle font-mono text-[0.65rem] text-ink-soft md:text-xs">{books.length}</span>
+          <span className="sr-only"> ({plural(books.length, "book")})</span>
         </h2>
       </header>
 

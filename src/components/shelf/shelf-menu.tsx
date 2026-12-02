@@ -77,6 +77,8 @@ export function ShelfMenu({ title, current, bookHref, onMove }: { title: string;
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={`Move ${title}`}
+        // Dialogs this menu opens return focus here, even once the book has moved shelves (see Dialog).
+        data-focus-key={`shelf-menu:${bookHref}`}
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { FeedSkeleton } from "@/components/ui/skeleton";
 import type { Result } from "@/lib/action-result";
+import { callAction } from "@/lib/call-action";
 import type { Page, Post } from "@/lib/types";
 import { groupFeed } from "@/lib/feed-group";
 import { GroupedActivity } from "./grouped-activity";
@@ -40,7 +41,7 @@ export function FeedList({
   const more = () => {
     if (!cursor || pending) return;
     start(async () => {
-      const res = await load(cursor);
+      const res = await callAction(load, cursor);
       if (!res.ok) return setError(res.error);
       setError(null);
       setPosts((p) => {

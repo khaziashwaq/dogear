@@ -2,20 +2,22 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { getStore } from "@/lib/auth";
+import { getStore, requireLiveSession } from "@/lib/auth";
 import { run } from "@/lib/server-action";
-import { USERNAME_RE } from "@/lib/utils";
+import { USERNAME_RE, isReservedUsername } from "@/lib/utils";
 import { imageUrl } from "@/lib/validation";
 import { ValidationError } from "@/lib/data/store";
 import { isSupabaseConfigured } from "@/lib/env";
 
-const username = z.string().trim().toLowerCase().regex(USERNAME_RE, "3–24 characters: lowercase letters, numbers, dots and underscores.");
+const usernameFormat = z.string().trim().toLowerCase().regex(USERNAME_RE, "3–24 characters: lowercase letters, numbers, dots and underscores.");
+const username = usernameFormat.refine((u) => !isReservedUsername(u), "That username is reserved. Try another.");
 
 export async function checkUsernameAction(value: string) {
   return run(async () => {
-    const u = username.parse(value);
+    const u = usernameFormat.parse(value);
+    if (isReservedUsername(u)) return { available: false, reserved: true };
     const store = await getStore();
-    return { available: await store.isUsernameAvailable(u) };
+    return { available: await store.isUsernameAvailable(u), reserved: false };
   });
 }
 
@@ -77,8 +79,11 @@ const profileSchema = z.object({
 export async function updateProfileAction(input: z.input<typeof profileSchema>) {
   return run(async () => {
     const data = profileSchema.parse(input);
+    await requireLiveSession();
     const store = await getStore();
     const profile = await store.updateProfile(data);
+    // Uploads replaced (or never saved) since the last save: nothing points at them any more.
+    await removeUnusedProfileImages(store.viewerId!, [profile.avatarUrl, profile.coverUrl]).catch((e) => console.warn("[dogear] image cleanup", e));
     revalidatePath("/", "layout");
     return profile;
   });
@@ -87,24 +92,49 @@ export async function updateProfileAction(input: z.input<typeof profileSchema>) 
 const MAX_UPLOAD = 2 * 1024 * 1024;
 const TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 
+/** What the file actually is, from its first bytes: the browser's declared type is just a claim. */
+function sniffImage(b: Buffer): keyof typeof TYPES | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.subarray(0, 6).toString("latin1"))) return "image/gif";
+  if (b.length >= 12 && b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  return null;
+}
+
+/** Delete the reader's avatar-* and cover-* uploads other than the ones their profile uses. */
+async function removeUnusedProfileImages(userId: string, inUse: (string | null)[]) {
+  const keep = new Set(inUse.filter(Boolean).map((u) => u!.split("/").pop()!.split("?")[0]));
+  if (isSupabaseConfigured) {
+    const { createSupabaseServerClient } = await import("@/lib/supabase/server");
+    const sb = await createSupabaseServerClient();
+    const { data } = await sb.storage.from("media").list(userId, { limit: 100 });
+    const unused = (data ?? []).map((f: { name: string }) => f.name).filter((n: string) => /^(avatar|cover)-/.test(n) && !keep.has(n));
+    if (unused.length) await sb.storage.from("media").remove(unused.map((n: string) => `${userId}/${n}`));
+    return;
+  }
+  const { removeDemoUploads } = await import("@/lib/data/demo/uploads");
+  removeDemoUploads(userId, (file) => /^(avatar|cover)-/.test(file) && !keep.has(`${userId}-${file}`));
+}
+
 /** Upload an avatar, profile cover or list image. Returns a public URL. */
 export async function uploadImageAction(form: FormData) {
   return run(async () => {
     const file = form.get("file");
     const kind = z.enum(["avatar", "cover", "list"]).parse(form.get("kind"));
     if (!(file instanceof File)) throw new ValidationError("Choose an image first.");
-    if (!TYPES[file.type]) throw new ValidationError("Use a JPG, PNG, WebP or GIF.");
     if (file.size > MAX_UPLOAD) throw new ValidationError("Images can be up to 2 MB.");
     const store = await getStore();
     if (!store.viewerId) throw new ValidationError("Sign in to upload.");
-    const name = `${kind}-${Date.now()}.${TYPES[file.type]}`;
     const bytes = Buffer.from(await file.arrayBuffer());
+    const type = sniffImage(bytes);
+    if (!type) throw new ValidationError("Use a JPG, PNG, WebP or GIF.");
+    const name = `${kind}-${Date.now()}.${TYPES[type]}`;
 
     if (isSupabaseConfigured) {
       const { createSupabaseServerClient } = await import("@/lib/supabase/server");
       const sb = await createSupabaseServerClient();
       const path = `${store.viewerId}/${name}`;
-      const { error } = await sb.storage.from("media").upload(path, bytes, { contentType: file.type, upsert: false });
+      const { error } = await sb.storage.from("media").upload(path, bytes, { contentType: type, upsert: false });
       if (error) throw new Error(error.message);
       return sb.storage.from("media").getPublicUrl(path).data.publicUrl;
     }
@@ -116,6 +146,7 @@ export async function uploadImageAction(form: FormData) {
 /** Permanently delete the signed-in account. The reader must type their username to confirm. */
 export async function deleteAccountAction(confirmUsername: string) {
   return run(async () => {
+    await requireLiveSession();
     const store = await getStore();
     if (!store.viewerId) throw new ValidationError("Sign in first.");
     const me = await store.getProfileById(store.viewerId);

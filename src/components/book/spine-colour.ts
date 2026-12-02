@@ -18,15 +18,19 @@ export interface Swatch {
 
 const INK = "#292c27";
 const CREAM = "#f6efe2";
-const STORAGE_KEY = "dogear:spines:v1";
+// Kept across visits (localStorage), so a returning reader's spines don't change colour as covers load.
+const STORAGE_KEY = "dogear:spines:v2";
+const MAX_STORED = 1500;
 
 const memory = new Map<string, Promise<Swatch | null>>();
+/** Covers whose colour was worked out during this visit (rather than remembered from an earlier one). */
+const sampledNow = new Set<string>();
 let stored: Record<string, Swatch | null> | null = null;
 
 function storage(): Record<string, Swatch | null> {
   if (stored) return stored;
   try {
-    stored = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "{}");
+    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
   } catch {
     stored = {};
   }
@@ -46,7 +50,10 @@ function remember(url: string, swatch: Swatch | null) {
   s[url] = swatch;
   listeners.forEach((l) => l());
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    // Oldest first (insertion order): drop the oldest once there are too many.
+    const keys = Object.keys(s);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_STORED))) delete s[k];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
   } catch {
     /* storage full or blocked — the in-memory cache still works */
   }
@@ -111,12 +118,18 @@ function swatchFor(url: string): Promise<Swatch | null> {
   let p = memory.get(url);
   if (!p) {
     p = sample(url).then((s) => {
+      sampledNow.add(url);
       remember(url, s);
       return s;
     });
     memory.set(url, p);
   }
   return p;
+}
+
+/** Whether this cover's colour was sampled during this visit, so it's worth fading in (false on the server). */
+export function wasSampledThisVisit(coverUrl: string | null): boolean {
+  return Boolean(coverUrl) && sampledNow.has(coverUrl!);
 }
 
 /** `null` until sampled, or when the cover can't be read — fall back to the jacket palette. */

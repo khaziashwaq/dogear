@@ -3,10 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { env, isDemoMode, isSupabaseConfigured } from "@/lib/env";
-
-function safeNext(next: unknown) {
-  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/home";
-}
+import { safeNext } from "@/lib/safe-next";
 
 async function origin() {
   const h = await headers();

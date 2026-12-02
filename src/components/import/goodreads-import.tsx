@@ -7,6 +7,7 @@ import { finishImportAction, importGoodreadsRowAction, type ImportOutcome } from
 import { Button } from "@/components/ui/button";
 import { parseGoodreads, type GoodreadsRow } from "@/lib/goodreads";
 import { cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 type Result = { row: GoodreadsRow; outcome: ImportOutcome | "failed"; error?: string; book?: { title: string; slug: string } | null };
 const SHELF_LABEL = { read: "Read", reading: "Reading", want_to_read: "Want to read", dnf: "Did not finish" } as const;
@@ -56,7 +57,7 @@ export function GoodreadsImport({ username }: { username: string }) {
           const row = queue.shift()!;
           let r: Result;
           try {
-            const res = await importGoodreadsRowAction(row, overwrite);
+            const res = await callAction(importGoodreadsRowAction, row, overwrite);
             r = res.ok ? { row, outcome: res.data.outcome, book: res.data.book } : { row, outcome: "failed", error: res.error };
           } catch {
             r = { row, outcome: "failed", error: "Connection lost" };
@@ -65,7 +66,7 @@ export function GoodreadsImport({ username }: { username: string }) {
         }
       }),
     );
-    await finishImportAction();
+    await callAction(callAction, finishImportAction);
     setRunning(false);
     setDone(true);
   };

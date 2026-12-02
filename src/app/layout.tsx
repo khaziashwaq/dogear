@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Caveat, DM_Mono, DM_Sans, DM_Serif_Display } from "next/font/google";
+import { RequestTimeProvider } from "@/components/ui/time-ago";
 import { ToastProvider } from "@/components/ui/toast";
 import { env } from "@/lib/env";
+import { requestTime } from "@/lib/request-time";
 import "./globals.css";
 
 const serif = DM_Serif_Display({ variable: "--font-dm-serif", subsets: ["latin"], weight: "400", style: ["normal", "italic"] });
@@ -30,7 +32,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-ink focus:px-4 focus:py-2 focus:text-paper">
           Skip to content
         </a>
-        <ToastProvider>{children}</ToastProvider>
+        <RequestTimeProvider now={requestTime()}>
+          <ToastProvider>{children}</ToastProvider>
+        </RequestTimeProvider>
       </body>
     </html>
   );

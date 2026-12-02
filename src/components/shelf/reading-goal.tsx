@@ -27,14 +27,16 @@ export function ReadingGoal({ goal, done, thisMonth, month, recapHref, settingsH
   const note =
     pct >= 100 ? "goal reached ✦" : pct >= 75 ? "nearly there" : pct >= 50 ? "past halfway" : pct >= 25 ? "a quarter of the way" : done ? "off to a start" : "the year's first page";
   return (
-    <Link href={recapHref} className="group flex items-center gap-3 text-xs sm:text-sm" aria-label={`${done} of ${goal} books this year, ${left} to go. ${thisMonth} in ${MONTH[month]}.`}>
+    // Named by its own text (no aria-label): parts hidden on small screens are still read out there.
+    <Link href={recapHref} className="group flex items-center gap-3 text-xs sm:text-sm">
       <span className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-paper-shade sm:block" aria-hidden>
         <span className="block h-full rounded-full bg-burgundy transition-[width]" style={{ width: `${pct}%` }} />
       </span>
       <span className="text-ink-soft group-hover:text-ink">
         <strong className="font-serif text-base font-normal text-ink">{done}</strong> of {goal}
-        {left ? <span className="hidden md:inline"> · {left} to go</span> : null}
-        <span className="hidden lg:inline"> · {thisMonth} in {MONTH[month]}</span>
+        <span className="sr-only"> books this year</span>
+        {left ? <span className="sr-only md:not-sr-only"> · {left} to go</span> : null}
+        <span className="sr-only lg:not-sr-only"> · {thisMonth} in {MONTH[month]}</span>
       </span>
       <span className="hand hidden text-lg text-burgundy sm:inline">{note}</span>
     </Link>

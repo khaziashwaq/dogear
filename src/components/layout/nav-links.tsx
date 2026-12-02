@@ -82,7 +82,7 @@ export function BottomNav({ username, onCreate }: { username: string | null; onC
     );
   };
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line-strong bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line-strong bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
       <div className="flex items-stretch">
         {username ? tab("/home", "Home", Home) : tab("/", "Home", Home, true)}
         {username ? tab("/activity", "Activity", Activity) : tab("/discover", "Discover", Compass)}

@@ -155,6 +155,11 @@ export function normSubjects(raw: string[], cap = 25): string[] {
 const GUIDE = /\b(study guide|sparknotes|cliffs ?notes|summary (of|and analysis)|analysis of|a reader'?s guide|workbook|teacher'?s guide|coloring book|boxed set|box set|collection set|books? \d+ ?- ?\d+)\b/i;
 const GUIDE_AUTHOR = /\b(sparknotes|cliffsnotes|bookrags|supersummary|gradesaver|instaread|readtrepreneur)\b/i;
 
+/** A work filed under its original-language title ("Le petit prince"): usually not the edition an English reader wants. */
+export function looksUntranslated(title: string): boolean {
+  return /^(le|la|les|l'|el|los|las|der|die|das|il|lo|gli|un|une|des)\s/i.test(title) && !/\b(the|of|and|a|in)\b/i.test(title);
+}
+
 /** Study guides, summaries and box sets aren't books anyone would want suggested. */
 export function isNoise(c: { title: string; authors: string[] }): boolean {
   return GUIDE.test(c.title) || c.authors.some((a) => GUIDE_AUTHOR.test(a)) || c.authors.length === 0;
@@ -245,7 +250,11 @@ export function discoverySeeds(p: TasteProfile, limits = { subjects: 4, authors:
   const genres = top(p.genres, 3).map(([k]) => k);
   for (const g of p.seedGenres) if (genres.length < 3 && !genres.includes(g)) genres.push(g);
   const authors = top(p.authors, limits.authors).map(([, f]) => f.label);
-  for (const [, a] of p.seedAuthors) if (authors.length < limits.authors && !authors.some((x) => normAuthor(x) === normAuthor(a))) authors.push(a);
+  // Favourite authors named in the profile but not on the shelves get a look-in even when the shelves
+  // already fill every slot (a reader who named R. F. Kuang should hear about her books).
+  const named = [...p.seedAuthors.values()].filter((a) => !authors.some((x) => normAuthor(x) === normAuthor(a)));
+  if (named.length && authors.length >= limits.authors && limits.authors > 1) authors[limits.authors - 1] = named.shift()!;
+  for (const a of named) if (authors.length < limits.authors) authors.push(a);
   return { subjects, genres, authors };
 }
 
@@ -360,6 +369,11 @@ export function scoreCandidate(p: TasteProfile, c: Candidate): ScoredSuggestion 
   // Mood overlap is a tie-breaker, never a reason by itself.
   score += 0.02 * Math.min(1, moodHits.length / 2);
   if (!c.coverUrl) score *= 0.9;
+  // A broad genre alone (no author, no shared themes, no readers, no specific heading) is a weak match:
+  // it let century-old, much-reprinted classics filed under "fantasy" crowd the list.
+  const specific = author >= 0.55 || (closest?.shared.length ?? 0) >= 2 || readerCount > 0 || subHits.length > 0;
+  if (!specific) score *= 0.6;
+  if (looksUntranslated(c.title)) score *= 0.7;
 
   // ── reasons: only from what matched, strongest first ───────────
   const reasons: (SuggestionReason & { strength: number })[] = [];

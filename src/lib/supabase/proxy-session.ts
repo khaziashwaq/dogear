@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { AUTH_COOKIE_OPTIONS, authCookie } from "./cookies";
 
 /**
  * Refreshes the Supabase auth session on every request so Server Components see a valid token.
@@ -10,6 +11,7 @@ export async function updateSupabaseSession(request: NextRequest, withHeaders: (
   const next = () => NextResponse.next({ request: { headers: withHeaders(new Headers(request.headers)) } });
   let response = next();
   const supabase = createServerClient(env.supabaseUrl, env.supabaseAnonKey, {
+    cookieOptions: AUTH_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -17,7 +19,7 @@ export async function updateSupabaseSession(request: NextRequest, withHeaders: (
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = next();
-        cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+        cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, authCookie(options)));
       },
     },
   });

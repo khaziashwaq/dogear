@@ -10,6 +10,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { useToast } from "@/components/ui/toast";
 import type { Accent, Profile, ProfileMotif } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 const ACCENTS: { key: Accent; cls: string }[] = [
   { key: "burgundy", cls: "bg-burgundy" }, { key: "sage", cls: "bg-sage" }, { key: "rose", cls: "bg-rose" }, { key: "butter", cls: "bg-butter" }, { key: "ink", cls: "bg-ink" },
@@ -34,7 +35,7 @@ export function SettingsForm({ profile, genres }: { profile: Profile; genres: st
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await updateProfileAction({
+          const res = await callAction(updateProfileAction, {
             ...f,
             favouriteAuthors: authors.split(",").map((a) => a.trim()).filter(Boolean).slice(0, 12),
             readingGoal: f.readingGoal ? Number(f.readingGoal) : null,

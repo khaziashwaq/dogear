@@ -1,8 +1,9 @@
 import "server-only";
+import { signBook } from "@/lib/book-sig";
 import type { Book, BookInput } from "@/lib/types";
 import { subjectsToMoods } from "@/lib/moods";
 import { displayTitle, normSubjects } from "@/lib/suggestions/engine";
-import { coverFromId } from "@/lib/utils";
+import { coverFromId, parseIsbn } from "@/lib/utils";
 
 // Open Library API — https://openlibrary.org/developers/api
 // All calls are server-side, cached for an hour, and time out quickly so a slow
@@ -11,16 +12,35 @@ import { coverFromId } from "@/lib/utils";
 const BASE = "https://openlibrary.org";
 const HEADERS = { "User-Agent": "dogear/1.0 (social reading app)", Accept: "application/json" };
 
-async function getJson<T>(path: string, revalidate = 3600, timeoutMs = 4500): Promise<T | null> {
+/** Open Library didn't answer (timeout, network, 5xx), as opposed to answering "no such record". */
+export class OpenLibraryUnavailable extends Error {
+  constructor() {
+    super("Open Library didn't respond.");
+    this.name = "OpenLibraryUnavailable";
+  }
+}
+
+/** null for a missing record or any failure; with `strict`, a failure throws OpenLibraryUnavailable instead. */
+async function getJson<T>(path: string, revalidate = 3600, timeoutMs = 4500, strict = false): Promise<T | null> {
+  let res: Response;
   try {
-    const res = await fetch(`${BASE}${path}`, {
+    res = await fetch(`${BASE}${path}`, {
       headers: HEADERS,
       next: { revalidate },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return null;
+  } catch {
+    if (strict) throw new OpenLibraryUnavailable();
+    return null;
+  }
+  if (!res.ok) {
+    if (strict && (res.status >= 500 || res.status === 429)) throw new OpenLibraryUnavailable();
+    return null;
+  }
+  try {
     return (await res.json()) as T;
   } catch {
+    if (strict) throw new OpenLibraryUnavailable();
     return null;
   }
 }
@@ -84,7 +104,7 @@ function docToBook(d: SearchDoc): Book {
     olEditionId: ed?.key?.match(/OL\d+M/)?.[0] ?? d.cover_edition_key ?? null,
     publishedYear: d.first_publish_year ?? null,
     publisher: ed?.publisher?.[0] ?? d.publisher?.[0] ?? null,
-    pageCount: d.number_of_pages_median ?? null,
+    pageCount: d.number_of_pages_median && d.number_of_pages_median > 0 && d.number_of_pages_median < 20000 ? d.number_of_pages_median : null,
     language: null,
     genres: subjectsToGenres(d.subject),
     moods: [],
@@ -99,13 +119,21 @@ const FIELDS =
 // Open Library search regularly takes 3–10s; the picker shows our own catalogue meanwhile, so wait for it
 // rather than give up at 4.5s and report "no books found".
 export async function searchOpenLibrary(q: string, limit = 20, timeoutMs = 10_000): Promise<Book[]> {
+  return (await trySearchOpenLibrary(q, limit, timeoutMs)) ?? [];
+}
+
+/** As searchOpenLibrary, but null when Open Library couldn't be reached (rather than "no books found"). */
+export async function trySearchOpenLibrary(q: string, limit = 20, timeoutMs = 10_000): Promise<Book[] | null> {
   if (!q.trim()) return [];
+  // Open Library matches an ISBN only as bare digits.
+  const query = parseIsbn(q)?.isbn13 ?? q;
   const data = await getJson<{ docs: SearchDoc[] }>(
-    `/search.json?q=${encodeURIComponent(q)}&limit=${limit}&lang=en&fields=${FIELDS}`,
+    `/search.json?q=${encodeURIComponent(query)}&limit=${limit}&lang=en&fields=${FIELDS}`,
     3600,
     timeoutMs,
   );
-  return (data?.docs ?? []).filter((d) => d.key?.startsWith("/works/")).map(docToBook);
+  if (!data) return null;
+  return (data.docs ?? []).filter((d) => d.key?.startsWith("/works/")).map((d) => signBook(docToBook(d)));
 }
 
 export async function openLibrarySubject(subject: string, limit = 18): Promise<Book[]> {
@@ -113,7 +141,7 @@ export async function openLibrarySubject(subject: string, limit = 18): Promise<B
     `/subjects/${encodeURIComponent(subject.toLowerCase().replace(/\s+/g, "_"))}.json?limit=${limit}`,
     86_400,
   );
-  return (data?.works ?? []).map((w) => ({
+  return (data?.works ?? []).map((w) => signBook<Book>({
     id: null, slug: null, title: w.title, subtitle: null, authors: w.authors.map((a) => a.name), description: null,
     coverUrl: w.cover_id ? coverFromId(w.cover_id) : null, isbn13: null, isbn10: null, olWorkId: w.key.replace("/works/", ""),
     olEditionId: null, publishedYear: w.first_publish_year ?? null, publisher: null, pageCount: null, language: null,
@@ -148,13 +176,13 @@ interface EditionJson {
  * `olEditionId` is the edition the reader picked in search (say, Penguin Classics): its title, cover,
  * publisher, pages and ISBN win over the work's, which often describe the first, untranslated edition.
  */
-export async function getOpenLibraryWork(olWorkId: string, olEditionId?: string | null, timeoutMs = 4500): Promise<BookInput | null> {
+export async function getOpenLibraryWork(olWorkId: string, olEditionId?: string | null, timeoutMs = 4500, opts: { strict?: boolean } = {}): Promise<BookInput | null> {
   if (!/^OL\d+W$/.test(olWorkId)) return null;
   const editionId = olEditionId && /^OL\d+M$/.test(olEditionId) ? olEditionId : null;
   // One round trip: the work record (description, subjects, covers) alongside the search index's summary of
   // the same work (author names, page count, ISBNs, publisher), instead of work → editions → each author.
   const [work, indexed, edition] = await Promise.all([
-    getJson<WorkJson>(`/works/${olWorkId}.json`, 86_400, timeoutMs),
+    getJson<WorkJson>(`/works/${olWorkId}.json`, 86_400, timeoutMs, opts.strict),
     getJson<{ docs: (SearchDoc & { language?: string[] })[] }>(
       `/search.json?q=${encodeURIComponent(`key:/works/${olWorkId}`)}&limit=1&fields=key,author_name,cover_i,number_of_pages_median,isbn,publisher,first_publish_year,cover_edition_key,language`,
       86_400,
@@ -250,6 +278,20 @@ const GENRE_SUBJECT: Record<string, string> = {
 export function subjectSlug(subject: string): string {
   const s = subject.toLowerCase().trim();
   return GENRE_SUBJECT[s] ?? s.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+
+/** A work summary as a book a reader can pick (signed: see lib/book-sig.ts). */
+export function summaryToBook(w: OpenLibraryWorkSummary): Book {
+  return signBook<Book>({
+    id: null, slug: null, title: w.title, subtitle: null, authors: w.authors, description: null, coverUrl: w.coverUrl,
+    isbn13: null, isbn10: null, olWorkId: w.olWorkId, olEditionId: w.olEditionId, publishedYear: w.publishedYear,
+    publisher: null, pageCount: null, language: null, genres: subjectsToGenres(w.subjects), moods: [],
+  });
+}
+
+/** Companions rather than books: study guides, summaries, workbooks. */
+export function isStudyAid(title: string): boolean {
+  return /\b(study guides?|summary|summaries|sparknotes|cliffs ?notes|analysis|workbook|teacher'?s guide|reader'?s guide|discussion guide|quicklet|novel units|lit(erature)? guide|book notes|coloring book|trivia|quiz)\b/i.test(title);
 }
 
 /** The most widely read works under one subject heading. */

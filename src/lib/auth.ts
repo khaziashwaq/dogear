@@ -41,6 +41,22 @@ export const getViewer = cache(async (): Promise<Profile | null> => {
   return store.getProfileById(store.viewerId);
 });
 
+/**
+ * For account-level changes (profile, data export, deleting the account): ask the auth server whether
+ * the session is still live. getStore() only checks the token's signature, so a token copied before
+ * sign-out would otherwise keep working until it expires (up to an hour).
+ */
+export async function requireLiveSession(): Promise<void> {
+  if (!isSupabaseConfigured) return; // demo sessions are checked against the demo database on every request
+  const { createSupabaseServerClient } = await import("@/lib/supabase/server");
+  const sb = await createSupabaseServerClient();
+  const { data, error } = await sb.auth.getUser();
+  if (error || !data.user) {
+    const { AuthError } = await import("@/lib/data/store");
+    throw new AuthError("Your session has ended. Sign in again to do that.");
+  }
+}
+
 /** For pages that need a fully onboarded reader. */
 export async function requireViewer(next?: string): Promise<Profile> {
   const viewer = await getViewer();

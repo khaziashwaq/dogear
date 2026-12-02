@@ -6,7 +6,8 @@ import { createInviteAction, deleteInviteAction } from "@/app/actions/social";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import type { Invite } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
+import { LocalDate } from "@/components/ui/time-ago";
+import { callAction } from "@/lib/call-action";
 
 const EXPIRY = [
   { label: "a week", days: 7 },
@@ -56,7 +57,7 @@ export function InviteManager({ initial, origin }: { initial: Invite[]; origin: 
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const res = await createInviteAction({ expiresInDays: days, maxUses: null });
+              const res = await callAction(createInviteAction, { expiresInDays: days, maxUses: null });
               if (!res.ok) return toast(res.error, "error");
               setInvites((l) => [res.data, ...l]);
               await copy(res.data.code);
@@ -75,7 +76,7 @@ export function InviteManager({ initial, origin }: { initial: Invite[]; origin: 
               <li key={i.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
                 <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink-soft">{link(i.code)}</code>
                 <span className="meta normal-case tracking-normal">
-                  {i.uses} joined · {expired ? "closed" : i.expiresAt ? `until ${formatDate(i.expiresAt)}` : "no expiry"}
+                  {i.uses} joined · {expired ? "closed" : i.expiresAt ? <>until <LocalDate iso={i.expiresAt} /></> : "no expiry"}
                 </span>
                 <button type="button" onClick={() => copy(i.code)} disabled={expired} aria-label="Copy invite link" className="p-1 text-ink-faint hover:text-ink disabled:opacity-40">
                   {copied === i.code ? <Check className="size-4 text-sage-deep" /> : <Copy className="size-4" />}
@@ -86,7 +87,7 @@ export function InviteManager({ initial, origin }: { initial: Invite[]; origin: 
                   className="p-1 text-ink-faint hover:text-burgundy"
                   onClick={() =>
                     start(async () => {
-                      const res = await deleteInviteAction(i.code);
+                      const res = await callAction(deleteInviteAction, i.code);
                       if (!res.ok) return toast(res.error, "error");
                       setInvites((l) => l.filter((x) => x.code !== i.code));
                     })

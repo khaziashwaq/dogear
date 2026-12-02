@@ -8,12 +8,13 @@ import { AnnotationCard } from "@/components/quote/quote-card";
 import { ShareImages } from "@/components/review/review-share";
 import { ButtonLink } from "@/components/ui/button";
 import { getStore, getViewer } from "@/lib/auth";
+import { lookupQuote } from "@/lib/entity-lookup";
 import { bookHref } from "@/lib/book-ref";
 import { authorLine, excerpt, formatDate } from "@/lib/utils";
 
 export async function generateMetadata({ params }: PageProps<"/quotes/[id]">): Promise<Metadata> {
   const { id } = await params;
-  const q = await (await getStore()).getQuote(id);
+  const q = await lookupQuote(id);
   if (!q) return { title: "Annotation not found" };
   const shareable = !q.isDraft && q.visibility === "public";
   const title = `“${excerpt(q.body, 60)}” — ${q.book.title}`;
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: PageProps<"/quotes/[id]">): P
 export default async function AnnotationPage({ params }: PageProps<"/quotes/[id]">) {
   const { id } = await params;
   const [store, viewer] = await Promise.all([getStore(), getViewer()]);
-  const quote = await store.getQuote(id);
+  const quote = await lookupQuote(id);
   if (!quote) notFound();
   const own = viewer?.id === quote.userId;
   const [post, comments, more] = await Promise.all([

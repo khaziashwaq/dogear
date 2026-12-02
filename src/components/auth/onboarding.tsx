@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import type { Profile } from "@/lib/types";
 import { USERNAME_RE, cn } from "@/lib/utils";
 import { OnboardingBooks } from "./onboarding-books";
+import { callAction } from "@/lib/call-action";
 
 const STEPS = ["you", "taste", "read", "next", "people"] as const;
 
@@ -22,11 +23,13 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
   const [username, setUsername] = useState(viewer.username ?? "");
   const [bio, setBio] = useState(viewer.bio);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [reserved, setReserved] = useState(false);
   const [checking, setChecking] = useState(false);
   const [picked, setPicked] = useState<string[]>(viewer.favouriteGenres);
   const [authors, setAuthors] = useState<string[]>(viewer.favouriteAuthors);
   const [authorDraft, setAuthorDraft] = useState("");
-  const [goal, setGoal] = useState<string>(viewer.readingGoal ? String(viewer.readingGoal) : "24");
+  // No goal unless the reader sets one.
+  const [goal, setGoal] = useState<string>(viewer.readingGoal ? String(viewer.readingGoal) : "");
   const [suggested, setSuggested] = useState<Profile[]>([]);
   const [follow, setFollow] = useState<Set<string>>(new Set());
   const [pending, start] = useTransition();
@@ -38,8 +41,9 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
   useEffect(() => {
     if (!validUsername) return;
     const t = setTimeout(async () => {
-      const res = await checkUsernameAction(username);
+      const res = await callAction(checkUsernameAction, username);
       setAvailable(res.ok ? res.data.available : null);
+      setReserved(res.ok && res.data.reserved);
       setChecking(false);
     }, 350);
     return () => clearTimeout(t);
@@ -56,12 +60,11 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
 
   const saveTaste = () =>
     start(async () => {
-      const res = await saveOnboardingProfileAction({
+      const res = await callAction(saveOnboardingProfileAction, {
         username, displayName, bio, genres: picked, authors, readingGoal: goal ? Math.max(1, Math.min(1000, Number(goal))) : null,
       });
       if (!res.ok) return toast(res.error, "error");
       setSuggested(res.data);
-      setFollow(new Set(res.data.slice(0, 3).map((p) => p.id)));
       setStep(2);
     });
 
@@ -69,10 +72,9 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
   useEffect(() => {
     if (step !== 4 || suggested.length) return;
     let live = true;
-    saveOnboardingProfileAction({ username, displayName, bio, genres: picked, authors, readingGoal: goal ? Math.max(1, Math.min(1000, Number(goal))) : null }).then((res) => {
+    callAction(saveOnboardingProfileAction, { username, displayName, bio, genres: picked, authors, readingGoal: goal ? Math.max(1, Math.min(1000, Number(goal))) : null }).then((res) => {
       if (!live || !res.ok) return;
       setSuggested(res.data);
-      setFollow(new Set(res.data.slice(0, 3).map((p) => p.id)));
     });
     return () => {
       live = false;
@@ -82,7 +84,7 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
 
   const finish = () =>
     start(async () => {
-      const res = await finishOnboardingAction([...follow]);
+      const res = await callAction(finishOnboardingAction, [...follow]);
       if (!res.ok) return toast(res.error, "error");
       router.push("/home");
     });
@@ -145,7 +147,7 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
                     {username && !validUsername
                       ? "3–24 characters: lowercase letters, numbers, dots and underscores."
                       : available === false
-                        ? "Someone already has that one."
+                        ? reserved ? "That one's reserved. Try another." : "Someone already has that one."
                         : available
                           ? "That's yours if you want it ✓"
                           : "dogear.app/u/your-name"}
@@ -195,12 +197,15 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
                 </fieldset>
                 <label className="flex flex-wrap items-center gap-3">
                   <span className="meta">Reading goal this year</span>
-                  <input className="field w-24" inputMode="numeric" value={goal} onChange={(e) => setGoal(e.target.value.replace(/\D/g, "").slice(0, 4))} />
-                  <span className="hand text-xl text-ink-soft">books (no pressure)</span>
+                  <input className="field w-24" inputMode="numeric" value={goal} placeholder="24" onChange={(e) => setGoal(e.target.value.replace(/\D/g, "").slice(0, 4))} />
+                  <span className="hand text-xl text-ink-soft">books (optional, no pressure)</span>
                 </label>
-                <div className="flex justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <Button variant="ghost" onClick={() => setStep(0)}>← Back</Button>
-                  <Button size="lg" onClick={saveTaste} disabled={pending || picked.length === 0}>{pending ? "Saving…" : "Next: your shelves →"}</Button>
+                  <div className="flex flex-wrap items-center justify-end gap-3">
+                    {picked.length === 0 && <span id="taste-help" className="text-sm text-ink-soft">Pick at least one genre to carry on.</span>}
+                    <Button size="lg" onClick={saveTaste} disabled={pending || picked.length === 0} aria-describedby={picked.length === 0 ? "taste-help" : undefined}>{pending ? "Saving…" : "Next: your shelves →"}</Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -212,7 +217,7 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
                 title="Three books you've already read"
                 blurb="They go straight onto your Read shelf, and help us find readers like you. Tap again to take one back."
                 target={3}
-                starter={authors[0] ?? picked[0] ?? ""}
+                starter={authors[0] ? { kind: "author", value: authors[0] } : picked[0] ? { kind: "subject", value: picked[0] } : null}
                 onBack={() => setStep(1)}
                 onNext={() => setStep(3)}
               />
@@ -225,7 +230,7 @@ export function Onboarding({ viewer, genres, authorIdeas }: { viewer: Profile; g
                 title="What's next on your pile?"
                 blurb="A few books you'd like to read. They wait on your Want to read shelf."
                 target={3}
-                starter={picked[0] ?? authors[1] ?? ""}
+                starter={picked[0] ? { kind: "subject", value: picked[0] } : authors[1] ? { kind: "author", value: authors[1] } : null}
                 onBack={() => setStep(2)}
                 onNext={() => setStep(4)}
               />

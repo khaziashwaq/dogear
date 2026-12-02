@@ -4,11 +4,13 @@ import { MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { setBlockedAction, setMutedAction } from "@/app/actions/social";
+import { useViewer } from "@/components/providers/viewer";
 import { ReportDialog } from "@/components/safety/report-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { Relationship } from "@/lib/types";
+import { callAction } from "@/lib/call-action";
 
 /** ⋯ on someone else's profile: mute, block and report. */
 export function ReaderMenu({ userId, name, initial }: { userId: string; name: string; initial: Relationship }) {
@@ -19,6 +21,7 @@ export function ReaderMenu({ userId, name, initial }: { userId: string; name: st
   const [pending, start] = useTransition();
   const toast = useToast();
   const router = useRouter();
+  const { setMuted } = useViewer();
   const wrap = useRef<HTMLDivElement>(null);
   const first = name.split(" ")[0];
 
@@ -37,9 +40,10 @@ export function ReaderMenu({ userId, name, initial }: { userId: string; name: st
   const mute = () =>
     start(async () => {
       setOpen(false);
-      const res = await setMutedAction(userId, !rel.muted);
+      const res = await callAction(setMutedAction, userId, !rel.muted);
       if (!res.ok) return toast(res.error, "error");
       setRel((r) => ({ ...r, muted: !r.muted }));
+      setMuted(userId, !rel.muted);
       toast(rel.muted ? `${first} is back in your feeds` : `Muted. ${first}'s posts won't show in your feeds.`);
       router.refresh();
     });
@@ -48,7 +52,7 @@ export function ReaderMenu({ userId, name, initial }: { userId: string; name: st
     start(async () => {
       setConfirmBlock(false);
       setOpen(false);
-      const res = await setBlockedAction(userId, on);
+      const res = await callAction(setBlockedAction, userId, on);
       if (!res.ok) return toast(res.error, "error");
       setRel((r) => ({ ...r, blocked: on, following: on ? false : r.following }));
       toast(on ? `Blocked ${first}` : `Unblocked ${first}`);

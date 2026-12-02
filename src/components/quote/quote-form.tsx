@@ -12,6 +12,7 @@ import { VisibilitySelect } from "@/components/ui/visibility-select";
 import { bookHref, bookRef } from "@/lib/book-ref";
 import type { Book, HighlightColour, Quote, Visibility } from "@/lib/types";
 import { authorLine, cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 export const HIGHLIGHTS: { key: HighlightColour; label: string }[] = [
   { key: "butter", label: "Butter yellow" },
@@ -77,7 +78,7 @@ export function QuoteForm({ initialBook, existing, suggestions, tagSuggestions =
     const allTags = tagDraft.trim() ? [...tags, normaliseTag(tagDraft)].filter(Boolean) : tags;
     const input = { body, page: page || null, commentary: commentary || null, visibility, highlight, tags: allTags, isDraft: asDraft };
     start(async () => {
-      const res = existing ? await updateQuoteAction(existing.id, input) : await createQuoteAction(bookRef(book), input);
+      const res = existing ? await callAction(updateQuoteAction, existing.id, input) : await callAction(createQuoteAction, bookRef(book), input);
       if (!res.ok) {
         setError(res.error);
         return toast(res.error, "error");
@@ -91,7 +92,7 @@ export function QuoteForm({ initialBook, existing, suggestions, tagSuggestions =
   const remove = () => {
     if (!existing || !confirm("Delete this annotation? Its likes and comments go with it.")) return;
     start(async () => {
-      const res = await deleteQuoteAction(existing.id);
+      const res = await callAction(deleteQuoteAction, existing.id);
       if (!res.ok) return toast(res.error, "error");
       toast("Annotation deleted");
       router.push(bookHref(existing.book));

@@ -18,11 +18,14 @@ export default async function StatsPage({ params, searchParams }: PageProps<"/u/
   const maxMonth = Math.max(1, ...s.byMonth);
   const maxRating = Math.max(1, ...s.ratingDistribution);
   const maxGenre = Math.max(1, ...s.topGenres.map((g) => g.count));
+  // Up to three years, none before the reader joined (plus whichever year was asked for).
+  const joined = new Date(profile.createdAt).getFullYear() || now;
+  const years = [now, now - 1, now - 2].filter((y) => y >= joined || y === year);
 
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        {[now, now - 1, now - 2].map((y) => (
+        {years.map((y) => (
           <Link key={y} href={`/u/${profile.username}/stats?year=${y}`} aria-current={y === year ? "page" : undefined} className={cn("border px-3 py-1 font-mono text-sm", y === year ? "border-ink bg-ink text-paper" : "border-line-strong hover:border-ink")}>{y}</Link>
         ))}
       </div>

@@ -72,7 +72,7 @@ export function BookPicker({ open, onClose, onPick, title = "Find a book", sugge
         {list.map((b) => (
           <li key={b.id ?? b.olWorkId}>
             <button type="button" onClick={() => { onPick(b); onClose(); setQ(""); }} className="flex w-full items-center gap-3 px-1 py-2.5 text-left hover:bg-paper-deep">
-              <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} size="xs" />
+              <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} size="xs" decorative />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-serif text-lg leading-tight">{b.title}</span>
                 <span className="meta block truncate normal-case tracking-normal">{authorLine(b.authors)}{b.publishedYear ? ` · ${b.publishedYear}` : ""}</span>

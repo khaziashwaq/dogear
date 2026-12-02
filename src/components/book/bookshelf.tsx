@@ -18,7 +18,7 @@ import { bookHref } from "@/lib/book-ref";
 import type { Book } from "@/lib/types";
 import { authorLine, cn, hash } from "@/lib/utils";
 import { BookCover, jacketPalette } from "./book-cover";
-import { useSpineColour } from "./spine-colour";
+import { useSpineColour, wasSampledThisVisit } from "./spine-colour";
 
 /* ──────────────────────────────────────────────────────────────────────────
    The physical bookshelf — one visual language for every collection of books
@@ -104,6 +104,8 @@ function titleSize(title: string) {
 
 function Spine({ book, mark }: { book: ShelfBook; mark?: ReactNode }) {
   const sampled = useSpineColour(book.coverUrl);
+  // Only a colour sampled during this visit fades in; one remembered from an earlier visit appears at once.
+  const fade = wasSampledThisVisit(book.coverUrl);
   const fallback = jacketPalette(book.title, book.authors);
   const bg = sampled?.bg ?? fallback.bg;
   const fg = sampled?.fg ?? fallback.fg;
@@ -117,7 +119,7 @@ function Spine({ book, mark }: { book: ShelfBook; mark?: ReactNode }) {
         transform: "rotateY(-90deg)",
         background: bg,
         color: fg,
-        transition: `background-color 600ms ${ease}, color 600ms ${ease}`,
+        transition: fade ? `background-color 600ms ${ease}, color 600ms ${ease}` : undefined,
       }}
     >
       <div className="book-spine-shade absolute inset-0" />
@@ -361,7 +363,7 @@ export function PhysicalBook({
               <Spine book={book} mark={item.mark} />
               {/* cover */}
               <div className="absolute inset-0 [backface-visibility:hidden]" style={{ transform: "translateZ(calc(var(--T) / 2))" }}>
-                <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} size={COVER[size]} priority={priority} bare className="rounded-[1px_2px_2px_1px]" />
+                <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} size={COVER[size]} priority={priority} bare decorative={!decorative} className="rounded-[1px_2px_2px_1px]" />
                 <div aria-hidden className="pointer-events-none absolute inset-y-0 left-[6%] w-px bg-black/25 shadow-[1px_0_0_rgb(255_255_255/0.2)]" />
                 <motion.div
                   aria-hidden
@@ -414,7 +416,10 @@ export function PhysicalBook({
     );
   }
   return (
-    <Link href={item.href ?? bookHref(book)} className={slotClass} style={vars} aria-label={`${book.title} by ${authorLine(book.authors)}`} draggable={false} {...handlers}>
+    // Named by text rather than aria-label: the spine shows the title and surname, and a speech-input
+    // user saying either still matches "Title by Author".
+    <Link href={item.href ?? bookHref(book)} className={slotClass} style={vars} draggable={false} {...handlers}>
+      <span className="sr-only">{`${book.title} by ${authorLine(book.authors)}`}</span>
       {body}
     </Link>
   );

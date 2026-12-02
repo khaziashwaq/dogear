@@ -11,7 +11,7 @@
   --color-card: #fbf8f2;
   --color-ink: #292c27;
   --color-ink-soft: #55594f;
-  --color-ink-faint: #8a8d82;
+  --color-ink-faint: #64675e; /* 4.5:1 or better on card, paper and paper-deep */
   --color-sage: #a6ac91;
   --color-sage-deep: #7d8468;
   --color-rose: #d9a9a0;

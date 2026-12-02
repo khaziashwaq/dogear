@@ -4,6 +4,7 @@ import Link from "next/link";
 import { BookCover } from "@/components/book/book-cover";
 import { MarkRead } from "@/components/feed/mark-read";
 import { PassOnButton } from "@/components/feed/pass-on-button";
+import { WantToReadButton } from "@/components/feed/want-to-read-button";
 import { Avatar } from "@/components/profile/avatar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getStore, requireViewer } from "@/lib/auth";
@@ -40,6 +41,8 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
   const tab = sp.tab === "passes" ? "passes" : "all";
   const store = await getStore();
   const [notifications, passes, following] = await Promise.all([store.listNotifications(60), store.listRecommendationsReceived(), store.listFollowing(viewer.id)]);
+  // Where each passed book already sits on the reader's shelves (if anywhere).
+  const shelved = new Map((await Promise.all(passes.map((r) => store.getUserBook(r.book.id)))).flatMap((ub) => (ub?.status ? [[ub.bookId, ub.status] as const] : [])));
   const unread = notifications.filter((n) => !n.readAt).length;
 
   return (
@@ -94,7 +97,10 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
                   <Link href={bookHref(r.book)} className="font-serif text-2xl leading-tight hover:text-burgundy">{r.book.title}</Link>
                   {r.message && <p className="hand mt-2 text-2xl leading-tight">“{r.message}”</p>}
                   <p className="meta mt-2 normal-case tracking-normal">{timeAgo(r.createdAt)}{r.parentId ? " · part of a book trail" : ""}</p>
-                  <div className="mt-3"><PassOnButton book={r.book} following={following} parentId={r.id} /></div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <WantToReadButton book={r.book} status={shelved.get(r.book.id) ?? null} />
+                    <PassOnButton book={r.book} following={following} parentId={r.id} />
+                  </div>
                 </div>
               </div>
             </li>

@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { bookRef } from "@/lib/book-ref";
 import type { Book } from "@/lib/types";
+import { callAction } from "@/lib/call-action";
 
 const OPTIONS = [
   { href: "/review/new", label: "Review", body: "Stars, thoughts, maybe spoilers.", icon: BookHeart, tone: "bg-rose/50" },
@@ -27,7 +28,7 @@ export function CreateMenu({ open, onClose }: { open: boolean; onClose: () => vo
     // Say so straight away: a book new to dogear is fetched from Open Library first, which takes a moment.
     toast(`Adding ${book.title} to Want to read…`);
     start(async () => {
-      const res = await setShelfStatusAction(bookRef(book), "want_to_read");
+      const res = await callAction(setShelfStatusAction, bookRef(book), "want_to_read");
       if (!res.ok) return toast(res.error, "error");
       toast(`${res.data.book.title} is on your Want to read shelf`);
       // The action revalidates the layout, so the page re-renders with the new shelf; no extra refresh needed.

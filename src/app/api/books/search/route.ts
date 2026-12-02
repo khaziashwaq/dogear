@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getStore } from "@/lib/auth";
-import { searchCatalogue, searchEverywhere } from "@/lib/book-search";
+import { searchByAuthor, searchBySubject, searchCatalogue, searchEverywhere } from "@/lib/book-search";
 
 /**
  * Book picker search, as a GET route rather than a server action: Next runs a page's server actions one
@@ -8,6 +8,7 @@ import { searchCatalogue, searchEverywhere } from "@/lib/book-search";
  * Library search, and so did "Add to Want to read". Plain fetches run in parallel and can be aborted.
  *
  * ?scope=catalogue → our catalogue only (milliseconds); otherwise catalogue + Open Library.
+ * ?scope=author / ?scope=subject → an author's own books / a genre's best-known books (onboarding).
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -16,6 +17,11 @@ export async function GET(request: NextRequest) {
   const store = await getStore();
   // Signed-in readers only: this isn't a public Open Library proxy.
   if (!store.viewerId) return Response.json({ error: "Sign in to search." }, { status: 401 });
-  const books = params.get("scope") === "catalogue" ? await searchCatalogue(store, query) : await searchEverywhere(store, query);
+  const scope = params.get("scope");
+  const books =
+    scope === "catalogue" ? await searchCatalogue(store, query)
+    : scope === "author" ? await searchByAuthor(store, query)
+    : scope === "subject" ? await searchBySubject(store, query)
+    : await searchEverywhere(store, query);
   return Response.json(books, { headers: { "Cache-Control": "private, max-age=60" } });
 }

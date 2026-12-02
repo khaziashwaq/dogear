@@ -4,10 +4,10 @@ import { notFound } from "next/navigation";
 import { CommentThread } from "@/components/feed/comment-thread";
 import { PostCard } from "@/components/feed/post-card";
 import { getStore } from "@/lib/auth";
+import { lookupPost } from "@/lib/entity-lookup";
 
 export async function generateMetadata({ params }: PageProps<"/post/[id]">): Promise<Metadata> {
-  const store = await getStore();
-  const post = await store.getPost((await params).id);
+  const post = await lookupPost((await params).id);
   if (!post) return { title: "Post not found" };
   const what = post.review ? `review of ${post.review.book.title}` : post.quote ? `quote from ${post.quote.book.title}` : post.list ? `list “${post.list.title}”` : "post";
   return { title: `${post.author.displayName}'s ${what}` };
@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: PageProps<"/post/[id]">): Pro
 export default async function PostPage({ params }: PageProps<"/post/[id]">) {
   const store = await getStore();
   const { id } = await params;
-  const post = await store.getPost(id);
+  const post = await lookupPost(id);
   if (!post) notFound();
   const target = post.kind === "repost" && post.repostOf ? post.repostOf : post;
   const comments = await store.listComments(target.id);

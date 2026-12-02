@@ -11,12 +11,8 @@ import { useToast } from "@/components/ui/toast";
 import { VisibilitySelect } from "@/components/ui/visibility-select";
 import { bookRef } from "@/lib/book-ref";
 import type { Book, LogBookResult, SavedBook, UserBook, Visibility } from "@/lib/types";
-import { authorLine, cn } from "@/lib/utils";
-
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+import { authorLine, cn, todayInputValue as today } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 /** One optional part of the log, folded away until the reader wants it. */
 function Extra({ icon, label, open, onOpen, children }: { icon: ReactNode; label: string; open: boolean; onOpen: () => void; children: ReactNode }) {
@@ -71,7 +67,7 @@ export function LogBookDialog({
   const submit = () =>
     start(async () => {
       setError(null);
-      const res = await logBookAction(bookRef(book), {
+      const res = await callAction(logBookAction, bookRef(book), {
         finishedOn: date || null,
         rating,
         reread,

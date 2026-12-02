@@ -10,7 +10,7 @@ import { Sparkle } from "@/components/ui/doodles";
 import { getStore, getViewer } from "@/lib/auth";
 import { lookupProfile } from "@/lib/profile-lookup";
 import type { Accent, ProfileMotif } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 
 const ACCENT: Record<Accent, { band: string; text: string; ink: string }> = {
   burgundy: { band: "bg-burgundy", text: "text-burgundy", ink: "text-paper" },
@@ -98,7 +98,7 @@ export default async function ProfileLayout({ params, children }: LayoutProps<"/
                 <p className={cn("font-serif text-5xl leading-none", a.text)}>{compat.score}<span className="text-2xl">%</span></p>
                 <div className="mt-2 h-1.5 rounded-full bg-paper-shade"><div className="h-full rounded-full bg-burgundy" style={{ width: `${compat.score}%` }} /></div>
                 <p className="mt-2 text-xs text-ink-soft">
-                  {compat.sharedBooks ? `${compat.sharedBooks} books in common` : "No books in common yet"}
+                  {compat.sharedBooks ? `${plural(compat.sharedBooks, "book")} in common` : "No books in common yet"}
                   {compat.sharedGenres.length ? ` · both love ${compat.sharedGenres.slice(0, 2).join(" & ")}` : ""}
                 </p>
               </div>

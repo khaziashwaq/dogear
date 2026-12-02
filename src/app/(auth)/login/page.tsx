@@ -6,12 +6,14 @@ import { Avatar } from "@/components/profile/avatar";
 import { getViewer } from "@/lib/auth";
 import { SEED_USERS } from "@/lib/data/seed/community";
 import { env, isDemoMode, isSupabaseConfigured } from "@/lib/env";
+import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
-  const next = typeof sp.next === "string" ? sp.next : undefined;
+  // Only ever a path on this site: `next` comes from the address bar.
+  const next = typeof sp.next === "string" ? safeNext(sp.next) : undefined;
   if (await getViewer()) redirect(next ?? "/home");
   const error = sp.error === "google-unavailable" ? "Google sign-in isn't configured on this server." : sp.error ? "That sign-in didn't work. Please try again." : null;
 

@@ -41,7 +41,8 @@ export function authorLine(authors: string[]): string {
   return `${authors[0]} et al.`;
 }
 
-export function timeAgo(iso: string, now = Date.now()): string {
+/** "just now", "5m", "6h", "3d", "2w", then a date. In client components use <TimeAgo>, which renders it without hydration mismatches. */
+export function timeAgo(iso: string, now = Date.now(), timeZone?: string): string {
   const diff = Math.max(0, now - new Date(iso).getTime());
   const m = Math.floor(diff / 60000);
   if (m < 1) return "just now";
@@ -52,12 +53,18 @@ export function timeAgo(iso: string, now = Date.now()): string {
   if (d < 7) return `${d}d`;
   const w = Math.floor(d / 7);
   if (d < 30) return `${w}w`;
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: d > 330 ? "numeric" : undefined });
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: d > 330 ? "numeric" : undefined, timeZone });
 }
 
-export function formatDate(iso: string | null): string {
+/** "3 Oct 2026". In client components use <LocalDate>, which renders it without hydration mismatches. */
+export function formatDate(iso: string | null, timeZone?: string): string {
   if (!iso) return "";
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone });
+}
+
+/** Today in the reader's own time zone, as a date input wants it (YYYY-MM-DD). toISOString() would give the UTC date. */
+export function todayInputValue(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export function plural(n: number, one: string, many = `${one}s`) {
@@ -92,3 +99,55 @@ export function excerpt(text: string, max = 220): string {
 }
 
 export const USERNAME_RE = /^[a-z0-9_.]{3,24}$/;
+
+/** A title for matching: accents, case, punctuation and a leading "The/A/An" don't count. */
+export function matchTitle(title: string): string {
+  return title
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/^(the|a|an) /, "");
+}
+
+/**
+ * Two records are the same book when the titles match (see matchTitle) and so does the first author's
+ * surname: "Song of Achilles" by Madeline Miller is "The Song of Achilles" by Madeline Miller.
+ */
+export function bookMatchKey(book: { title: string; authors: string[] }): string {
+  const surname = matchTitle(book.authors[0] ?? "").split(" ").pop() ?? "";
+  return `${matchTitle(book.title)}|${surname}`;
+}
+
+/**
+ * An ISBN typed or pasted any common way ("978-1-63557-563-7", "0 7475 3269 9"), as ISBN-13 (and the
+ * ISBN-10 it came from), or null when the text isn't one.
+ */
+export function parseIsbn(text: string): { isbn13: string; isbn10: string | null } | null {
+  const raw = text.trim().replace(/^isbn(?:-1[03])?:?\s*/i, "");
+  if (!/^[\d\s-]+[\dXx]$/.test(raw)) return null;
+  const clean = raw.replace(/[\s-]/g, "").toUpperCase();
+  if (/^97[89]\d{10}$/.test(clean)) return { isbn13: clean, isbn10: null };
+  if (!/^\d{9}[\dX]$/.test(clean)) return null;
+  const body = `978${clean.slice(0, 9)}`;
+  const sum = [...body].reduce((s, d, i) => s + Number(d) * (i % 2 ? 3 : 1), 0);
+  return { isbn13: `${body}${(10 - (sum % 10)) % 10}`, isbn10: clean };
+}
+
+/** The words of a search, for matching each one anywhere in a title or author list. */
+export function searchWords(q: string, max = 6): string[] {
+  return q.toLowerCase().split(/\s+/).map((w) => w.replace(/[%_,()*\\"]/g, "")).filter(Boolean).slice(0, max);
+}
+
+/** Usernames nobody can claim: they'd read as the site speaking, or collide with a page name. */
+const RESERVED_USERNAMES = new Set([
+  "about", "admin", "administrator", "anonymous", "api", "app", "auth", "dogear", "dogear.app", "help", "home", "login", "logout",
+  "me", "mod", "moderator", "moderators", "null", "official", "privacy", "root", "security", "settings", "signup", "staff",
+  "support", "system", "team", "terms", "undefined", "www",
+]);
+export function isReservedUsername(username: string): boolean {
+  const u = username.toLowerCase();
+  return RESERVED_USERNAMES.has(u) || /^dogear[._]/.test(u) || /^(admin|support|moderator)[._]?\d*$/.test(u);
+}

@@ -28,12 +28,13 @@ export function readDemoUpload(file: string): Buffer | null {
   }
 }
 
-/** Remove every upload a reader made (account deletion). */
-export function removeDemoUploads(userId: string) {
+/** Remove a reader's uploads: all of them (account deletion), or those whose name `which` picks. */
+export function removeDemoUploads(userId: string, which: (name: string) => boolean = () => true) {
   const prefix = `${userId}-`.replace(/[^a-zA-Z0-9._-]/g, "");
-  for (const key of [...memory.keys()]) if (key.startsWith(prefix)) memory.delete(key);
+  const doomed = (f: string) => f.startsWith(prefix) && which(f.slice(prefix.length));
+  for (const key of [...memory.keys()]) if (doomed(key)) memory.delete(key);
   try {
-    for (const f of readdirSync(DIR)) if (f.startsWith(prefix)) rmSync(path.join(DIR, f), { force: true });
+    for (const f of readdirSync(DIR)) if (doomed(f)) rmSync(path.join(DIR, f), { force: true });
   } catch {
     // nothing on disk
   }

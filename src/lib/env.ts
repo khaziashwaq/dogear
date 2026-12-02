@@ -24,10 +24,21 @@ export const isDemoMode = !isSupabaseConfigured && process.env.NODE_ENV !== "pro
 /** What's missing for this server to run, or null. Checked at startup (instrumentation.ts) and per request. */
 export function configProblem(): string | null {
   if (isDemoMode) return null;
+  const production = process.env.NODE_ENV === "production";
   const missing = [
     !env.supabaseUrl && "NEXT_PUBLIC_SUPABASE_URL",
     !env.supabaseAnonKey && "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-    process.env.NODE_ENV === "production" && !clean(process.env.SUPABASE_SERVICE_ROLE_KEY) && "SUPABASE_SERVICE_ROLE_KEY",
+    production && !clean(process.env.SUPABASE_SERVICE_ROLE_KEY) && "SUPABASE_SERVICE_ROLE_KEY",
+    // Invite links, share cards and link previews are built from it; without it they'd point at localhost.
+    production && !isAbsoluteUrl(clean(process.env.NEXT_PUBLIC_SITE_URL)) && "NEXT_PUBLIC_SITE_URL (the site's public address, e.g. https://dogear.example)",
   ].filter(Boolean);
   return missing.length ? `dogear. can't start: set ${missing.join(", ")} (see .env.example).` : null;
+}
+
+function isAbsoluteUrl(v: string) {
+  try {
+    return /^https?:$/.test(new URL(v).protocol);
+  } catch {
+    return false;
+  }
 }

@@ -84,8 +84,9 @@ export function StarInput({
       {[1, 2, 3, 4, 5].map((i) => (
         <span key={i} className="relative inline-block">
           <StarShape className={cn(px, "transition-transform", hover != null && hover >= i - 0.5 && "scale-110")} fill={shown >= i ? 1 : shown >= i - 0.5 ? 0.5 : 0} />
-          <button type="button" tabIndex={-1} aria-hidden className="absolute inset-y-0 left-0 w-1/2" onMouseEnter={() => setHover(i - 0.5)} onClick={() => set(i - 0.5)} />
-          <button type="button" tabIndex={-1} aria-hidden className="absolute inset-y-0 right-0 w-1/2" onMouseEnter={() => setHover(i)} onClick={() => set(i)} />
+          {/* Mouse targets for each half star; the slider itself is the keyboard control (no buttons nested inside it). */}
+          <span aria-hidden className="absolute inset-y-0 left-0 w-1/2 cursor-pointer" onMouseEnter={() => setHover(i - 0.5)} onClick={() => set(i - 0.5)} />
+          <span aria-hidden className="absolute inset-y-0 right-0 w-1/2 cursor-pointer" onMouseEnter={() => setHover(i)} onClick={() => set(i)} />
         </span>
       ))}
       <span className="meta ml-2 w-8 tabular-nums">{value ? value.toFixed(1) : "—"}</span>

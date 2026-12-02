@@ -278,3 +278,74 @@ describe("demo store: social & discovery", () => {
     assert.ok(found.some((l) => l.id === list.id));
   });
 });
+
+describe("demo store: QA fixes (November 2026)", () => {
+  const addBook = async (over: { title: string; authors: string[]; isbn13?: string | null; isbn10?: string | null; olWorkId?: string | null }) => {
+    const { getDemoDB, newId } = await import("../../src/lib/data/demo/db.ts");
+    const id = newId();
+    getDemoDB().books.push({
+      id, slug: `qa-${id.slice(0, 8)}`, title: over.title, subtitle: null, authors: over.authors, description: null, coverUrl: null,
+      isbn13: over.isbn13 ?? null, isbn10: over.isbn10 ?? null, olWorkId: over.olWorkId ?? null, olEditionId: null, publishedYear: null,
+      publisher: null, pageCount: null, language: null, genres: [], moods: [], createdAt: new Date().toISOString(),
+    });
+    return id;
+  };
+
+  test("search matches every word across title and authors, and ISBNs however they're typed", async () => {
+    const id = await addBook({ title: "Qa Zarathustra", authors: ["Friedrich Qaniet"], isbn13: "9780140441185", isbn10: "0140441182" });
+    const s = as(ids.ada);
+    const found = async (q: string) => (await s.searchBooks(q, 50)).some((b) => b.id === id);
+    assert.ok(await found("qaniet"));
+    assert.ok(await found("zarathustra QANIET"));
+    assert.ok(await found("978-0-14-044118-5"));
+    assert.ok(await found("0-14-044118-2"));
+    assert.ok(!(await found("zarathustra nobody")));
+  });
+
+  test("another record of a book already in the catalogue isn't added twice", async () => {
+    const id = await addBook({ title: "The Song of Qachilles", authors: ["Madeline Qmiller"] });
+    const s = as(ids.ada);
+    const again = await s.upsertBook({
+      title: "Song of Qachilles", subtitle: null, authors: ["Madeline Qmiller"], description: null, coverUrl: null, isbn13: null, isbn10: null,
+      olWorkId: "OL999999W", olEditionId: null, publishedYear: null, publisher: null, pageCount: null, language: null, genres: [], moods: [],
+    });
+    assert.equal(again.id, id);
+  });
+
+  test("deleting a comment keeps the replies; deleting what isn't yours (or isn't there) says so", async () => {
+    const [ada, ben] = [as(ids.ada), as(ids.ben)];
+    const post = await ada.createPost({ kind: "update", bookId: book("Threads"), body: "thread", progressPages: null, progressPercent: null, visibility: "public" });
+    const parent = await ben.addComment(post.id, "first", null);
+    const reply = await ada.addComment(post.id, "a reply", parent.id);
+    await ben.deleteComment(parent.id);
+    const left = await ada.listComments(post.id);
+    assert.ok(left.some((c) => c.id === reply.id && c.parentId === null));
+    await assert.rejects(ben.deleteComment(parent.id), /already gone/);
+    const review = await ada.createReview({ bookId: book("Mine"), title: null, body: "mine", rating: null, containsSpoilers: false, isReread: false, visibility: "public" });
+    await assert.rejects(ben.deleteReview(review.id), /already gone/);
+    assert.ok(await ada.getReview(review.id));
+  });
+
+  test("compatibility: nothing in common is 0%, not 25%", async () => {
+    const { compatibilityScore } = await import("../../src/lib/data/shared.ts");
+    assert.equal(compatibilityScore([], 0), 0);
+    assert.equal(compatibilityScore([], 1), 5);
+    assert.equal(compatibilityScore([{ a: null, b: null }], 0), 30);
+    assert.equal(compatibilityScore([{ a: 5, b: 5 }], 1), 70);
+  });
+
+  test("a block hides shelves both ways, as the database does", async () => {
+    const [ada, ben] = [as(ids.ada), as(ids.ben)];
+    const b = book("Hidden Shelf");
+    await ben.setShelfStatus(b, "reading");
+    assert.ok((await ada.getShelf(ids.ben, { sort: "recent" })).some((u) => u.bookId === b));
+    await ada.block(ids.ben);
+    assert.equal((await ada.getShelf(ids.ben, { sort: "recent" })).length, 0);
+    assert.equal((await ben.getShelf(ids.ada, { sort: "recent" })).length, 0);
+    assert.equal((await ada.getShelfSummary(ids.ben)).counts.reading, 0);
+    assert.ok(!(await ada.getBookReaders(b)).some((r) => r.profile.id === ids.ben));
+    assert.equal((await ada.compatibility(ids.ben))?.sharedBooks ?? 0, 0);
+    await ada.unblock(ids.ben);
+    assert.ok((await ada.getShelf(ids.ben, { sort: "recent" })).some((u) => u.bookId === b));
+  });
+});

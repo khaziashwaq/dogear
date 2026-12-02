@@ -24,6 +24,8 @@ const moveOptions = z
     share: z.boolean().optional(),
     visibility: z.enum(["public", "followers", "private"]).optional(),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    /** Read at some point, date unknown (onboarding's "books you've read"): no diary entry, not in this year's count. */
+    undated: z.boolean().optional(),
   })
   .default({});
 
@@ -32,7 +34,15 @@ export async function setShelfStatusAction(ref: BookRefInput, value: ShelfStatus
   return run(async () => {
     const store = await getStore();
     const book = await resolveBook(store, ref, { fast: true });
-    const move = await store.setShelfStatus(book.id, status.parse(value), moveOptions.parse(opts));
+    const { undated, ...options } = moveOptions.parse(opts);
+    const next = status.parse(value);
+    if (undated && next === "read") {
+      const outcome = await store.importShelfEntry({ bookId: book.id, status: "read", rating: null, finishedOn: null, shelves: [], overwrite: false });
+      touch(book.slug);
+      if (outcome !== "skipped") refreshSuggestionsSoon();
+      return { book, userBook: await store.getUserBook(book.id), changed: outcome !== "skipped", undo: null };
+    }
+    const move = await store.setShelfStatus(book.id, next, options);
     touch(book.slug);
     if (move.changed) refreshSuggestionsSoon();
     return { book, ...move };

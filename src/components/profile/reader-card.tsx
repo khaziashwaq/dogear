@@ -7,7 +7,7 @@ import { FollowButton } from "./follow-button";
 export function ReaderRow({ profile, note }: { profile: Profile; note?: string }) {
   return (
     <div className="flex items-center gap-3">
-      <Link href={`/u/${profile.username}`}><Avatar profile={profile} size="md" /></Link>
+      <Link href={`/u/${profile.username}`}><Avatar profile={profile} size="md" /><span className="sr-only">{`${profile.displayName || profile.username}'s profile`}</span></Link>
       <div className="min-w-0 flex-1">
         <Link href={`/u/${profile.username}`} className="block truncate text-sm font-medium hover:text-burgundy">{profile.displayName || profile.username}</Link>
         <p className="meta truncate normal-case tracking-normal">{note ?? `@${profile.username}`}</p>
@@ -24,7 +24,7 @@ export function ReaderCard({ profile, className, why, match }: { profile: Profil
     <div className={cn("paper flex flex-col overflow-hidden", className)}>
       <div className={cn("h-14", ACCENT_BG[profile.accent])} aria-hidden />
       <div className="-mt-8 flex flex-1 flex-col items-center px-4 pb-4 text-center">
-        <Link href={`/u/${profile.username}`}><Avatar profile={profile} size="lg" className="ring-4 ring-card" /></Link>
+        <Link href={`/u/${profile.username}`}><Avatar profile={profile} size="lg" className="ring-4 ring-card" /><span className="sr-only">{`${profile.displayName || profile.username}'s profile`}</span></Link>
         <Link href={`/u/${profile.username}`} className="mt-2 font-serif text-lg leading-tight hover:text-burgundy">{profile.displayName}</Link>
         <p className="meta normal-case tracking-normal">@{profile.username}</p>
         {match != null && (

@@ -6,7 +6,8 @@ import { useState } from "react";
 import { BookshelfRow } from "@/components/book/bookshelf";
 import { Avatar } from "@/components/profile/avatar";
 import type { Post } from "@/lib/types";
-import { cn, timeAgo } from "@/lib/utils";
+import { TimeAgo } from "@/components/ui/time-ago";
+import { cn } from "@/lib/utils";
 import { PostCard } from "./post-card";
 
 const VERB = { started: "started", finished: "finished" } as const;
@@ -25,13 +26,13 @@ export function GroupedActivity({ posts }: { posts: Post[] }) {
   return (
     <article className="paper animate-rise p-5 sm:p-6" aria-label={`${who} ${verb} ${posts.length} books`}>
       <header className="flex items-start gap-3">
-        <Link href={`/u/${first.author.username}`} className="shrink-0"><Avatar profile={first.author} size="sm" /></Link>
+        <Link href={`/u/${first.author.username}`} className="shrink-0"><Avatar profile={first.author} size="sm" /><span className="sr-only">{`${who}'s profile`}</span></Link>
         <div className="min-w-0 flex-1 text-sm leading-snug">
           <p>
             <Link href={`/u/${first.author.username}`} className="font-medium hover:text-burgundy">{who}</Link>{" "}
             <span className="text-ink-soft">{verb} {posts.length} books</span>
           </p>
-          <p className="meta mt-0.5 normal-case tracking-normal">{timeAgo(posts.at(-1)!.createdAt)} – {timeAgo(first.createdAt)}</p>
+          <p className="meta mt-0.5 normal-case tracking-normal"><TimeAgo iso={posts.at(-1)!.createdAt} /> – <TimeAgo iso={first.createdAt} /></p>
         </div>
       </header>
       <div className="mt-4">

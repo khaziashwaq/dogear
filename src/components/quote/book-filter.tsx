@@ -9,6 +9,7 @@ import { chipClass } from "@/components/ui/chip";
 import { useToast } from "@/components/ui/toast";
 import { bookRef } from "@/lib/book-ref";
 import type { Book } from "@/lib/types";
+import { callAction } from "@/lib/call-action";
 
 /** "Filter by book" for the Marginalia page: pick any book, then show only its annotations. */
 export function BookFilter({ hrefFor }: { hrefFor: string }) {
@@ -20,7 +21,7 @@ export function BookFilter({ hrefFor }: { hrefFor: string }) {
     setOpen(false);
     start(async () => {
       // Open Library results need a catalogue record (and slug) to filter by.
-      const slug = b.slug ?? (await ensureBookAction(bookRef(b)).then((r) => (r.ok ? r.data.slug : null)));
+      const slug = b.slug ?? (await callAction(ensureBookAction, bookRef(b)).then((r) => (r.ok ? r.data.slug : null)));
       if (!slug) return toast("Couldn't find that book.", "error");
       router.push(hrefFor.replace("__BOOK__", encodeURIComponent(slug)));
     });

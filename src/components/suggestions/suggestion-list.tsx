@@ -18,6 +18,7 @@ import { bookHref } from "@/lib/book-ref";
 import { explain } from "@/lib/suggestions/engine";
 import type { Page, Suggestion } from "@/lib/types";
 import { authorLine, cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 /**
  * The suggestions feed: one book per row, each with the handwritten note that says why
@@ -39,7 +40,7 @@ export function SuggestionList({ initial, compact = false }: { initial: Page<Sug
     const at = items.findIndex((x) => x.id === s.id);
     setItems((xs) => xs.filter((x) => x.id !== s.id));
     start(async () => {
-      const res = await dismissSuggestionAction(s.id);
+      const res = await callAction(dismissSuggestionAction, s.id);
       if (!res.ok) {
         putBack(s, at);
         return toast(res.error, "error");
@@ -47,7 +48,7 @@ export function SuggestionList({ initial, compact = false }: { initial: Page<Sug
       toast(`${s.book.title} won't be suggested again`, "default", {
         label: "Undo",
         onClick: async () => {
-          const r = await restoreSuggestionAction(s.id);
+          const r = await callAction(restoreSuggestionAction, s.id);
           if (r.ok) putBack(s, at);
           else toast(r.error, "error");
         },
@@ -59,7 +60,7 @@ export function SuggestionList({ initial, compact = false }: { initial: Page<Sug
     const at = items.findIndex((x) => x.id === s.id);
     setBusy(s.id);
     start(async () => {
-      const res = await addSuggestionAction(s.id);
+      const res = await callAction(addSuggestionAction, s.id);
       setBusy(null);
       if (!res.ok) return toast(res.error, "error");
       setItems((xs) => xs.filter((x) => x.id !== s.id));
@@ -69,7 +70,7 @@ export function SuggestionList({ initial, compact = false }: { initial: Page<Sug
           ? {
               label: "Undo",
               onClick: async () => {
-                const [u, r] = await Promise.all([undoShelfMoveAction(undo), restoreSuggestionAction(s.id)]);
+                const [u, r] = await Promise.all([callAction(undoShelfMoveAction, undo), callAction(restoreSuggestionAction, s.id)]);
                 if (u.ok && r.ok) putBack(s, at);
                 else toast(!u.ok ? u.error : !r.ok ? r.error : "Couldn't undo that", "error");
               },
@@ -81,7 +82,7 @@ export function SuggestionList({ initial, compact = false }: { initial: Page<Sug
 
   const more = () =>
     startLoading(async () => {
-      const res = await loadSuggestionsAction(cursor);
+      const res = await callAction(loadSuggestionsAction, cursor);
       if (!res.ok) return toast(res.error, "error");
       setItems((xs) => [...xs, ...res.data.items.filter((n) => !xs.some((x) => x.id === n.id))]);
       setCursor(res.data.nextCursor);
@@ -153,13 +154,13 @@ function SuggestionRow({ s, compact, busy, onAdd, onDismiss }: { s: Suggestion; 
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button size="sm" onClick={onAdd} disabled={busy} aria-label={`Add ${b.title} to Want to Read`}>
-            {busy && <Loader2 className="size-3.5 animate-spin" />}
-            Want to read
+          <Button size="sm" onClick={onAdd} disabled={busy}>
+            {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+            Want to read<span className="sr-only">: {b.title}</span>
           </Button>
           <Link href={href} className={buttonClass("ghost", "sm", "px-2")}>View book</Link>
-          <button type="button" onClick={onDismiss} className="text-[0.8125rem] text-ink-faint underline-offset-4 hover:text-burgundy hover:underline" aria-label={`Not interested in ${b.title}`}>
-            Not for me
+          <button type="button" onClick={onDismiss} className="text-[0.8125rem] text-ink-faint underline-offset-4 hover:text-burgundy hover:underline">
+            Not for me<span className="sr-only">: {b.title}</span>
           </button>
         </div>
       </div>

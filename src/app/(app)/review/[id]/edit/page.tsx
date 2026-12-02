@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ReviewForm } from "@/components/review/review-form";
 import { getStore, requireViewer } from "@/lib/auth";
+
+export const metadata: Metadata = { title: "Edit review" };
 
 export default async function EditReviewPage({ params }: PageProps<"/review/[id]/edit">) {
   const viewer = await requireViewer();

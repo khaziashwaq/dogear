@@ -10,7 +10,9 @@ import { useViewer } from "@/components/providers/viewer";
 import { Button, buttonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import type { Comment } from "@/lib/types";
-import { cn, timeAgo } from "@/lib/utils";
+import { TimeAgo } from "@/components/ui/time-ago";
+import { cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 function CommentForm({ postId, parentId, onDone, autoFocus, placeholder }: { postId: string; parentId: string | null; onDone: (c: Comment) => void; autoFocus?: boolean; placeholder: string }) {
   const [body, setBody] = useState("");
@@ -22,7 +24,7 @@ function CommentForm({ postId, parentId, onDone, autoFocus, placeholder }: { pos
         e.preventDefault();
         if (!body.trim()) return;
         start(async () => {
-          const res = await addCommentAction(postId, body, parentId);
+          const res = await callAction(addCommentAction, postId, body, parentId);
           if (!res.ok) return toast(res.error, "error");
           setBody("");
           onDone(res.data);
@@ -49,7 +51,7 @@ function EditForm({ c, onDone, onCancel }: { c: Comment; onDone: (c: Comment) =>
         e.preventDefault();
         if (!body.trim() || body.trim() === c.body) return onCancel();
         start(async () => {
-          const res = await updateCommentAction(c.id, body);
+          const res = await callAction(updateCommentAction, c.id, body);
           if (!res.ok) return toast(res.error, "error");
           onDone(res.data);
         });
@@ -81,7 +83,7 @@ export function CommentThread({ postId, postOwnerId, initial }: { postId: string
   const remove = (c: Comment) => {
     if (!confirm("Delete this comment?")) return;
     start(async () => {
-      const res = await deleteCommentAction(c.id, postId);
+      const res = await callAction(deleteCommentAction, c.id, postId);
       if (!res.ok) return toast(res.error, "error");
       setComments((list) => list.filter((x) => x.id !== c.id).map((x) => ({ ...x, replies: x.replies.filter((r) => r.id !== c.id) })));
       router.refresh();
@@ -90,11 +92,11 @@ export function CommentThread({ postId, postOwnerId, initial }: { postId: string
 
   const Item = ({ c, isReply }: { c: Comment; isReply?: boolean }) => (
     <li className={cn("flex gap-3", isReply && "mt-4")}>
-      <Link href={`/u/${c.author.username}`}><Avatar profile={c.author} size={isReply ? "xs" : "sm"} /></Link>
+      <Link href={`/u/${c.author.username}`} className="shrink-0"><Avatar profile={c.author} size={isReply ? "xs" : "sm"} /><span className="sr-only">{`${c.author.displayName || c.author.username}'s profile`}</span></Link>
       <div className="min-w-0 flex-1">
         <p className="text-sm">
           <Link href={`/u/${c.author.username}`} className="font-medium hover:text-burgundy">{c.author.displayName}</Link>
-          <span className="meta ml-2 normal-case tracking-normal">{timeAgo(c.createdAt)}{c.editedAt ? " · edited" : ""}</span>
+          <span className="meta ml-2 normal-case tracking-normal"><TimeAgo iso={c.createdAt} />{c.editedAt ? " · edited" : ""}</span>
         </p>
         {editing === c.id ? (
           <EditForm c={c} onCancel={() => setEditing(null)} onDone={(n) => (replace(n), setEditing(null))} />

@@ -10,7 +10,7 @@ import {
 } from "@/lib/openlibrary";
 import type { SavedBook } from "@/lib/types";
 import type { SuggestionSources } from "./discover";
-import { editionPopularity, type Candidate, type Origin } from "./engine";
+import { editionPopularity, normAuthor, type Candidate, type Origin } from "./engine";
 
 function fromOpenLibrary(w: OpenLibraryWorkSummary, origin: Origin): Candidate {
   return {
@@ -45,6 +45,11 @@ export function liveSources(store: DataStore): SuggestionSources {
     async catalogue(genre) {
       const books = await store.booksByGenre(genre, 24);
       return books.map((b) => fromCatalogue(b, b.subjects ?? [], { kind: "catalogue", genre }));
+    },
+    async catalogueAuthor(name) {
+      const want = normAuthor(name);
+      const books = (await store.searchBooks(name, 16)).filter((b) => b.authors.some((a) => normAuthor(a) === want));
+      return books.map((b) => fromCatalogue(b, b.subjects ?? [], { kind: "author", author: name }));
     },
     workSubjects: (olWorkId) => openLibraryWorkSubjects(olWorkId),
   };

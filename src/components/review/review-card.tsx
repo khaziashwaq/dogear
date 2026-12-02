@@ -31,7 +31,7 @@ export function ReviewCard({ review, showBook = false, className }: { review: Re
           )}
           <div className={cn(showBook && "mt-3")}><ReviewBody review={review} /></div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link href={href} className="meta text-burgundy hover:text-ink">
+            <Link href={href} className="meta inline-flex min-h-6 items-center text-burgundy hover:text-ink">
               {review.body.length > 420 ? "Read the full review" : "Open thread"} →
             </Link>
             {(review.likesCount > 0 || review.commentsCount > 0) && (
@@ -41,7 +41,7 @@ export function ReviewCard({ review, showBook = false, className }: { review: Re
               </span>
             )}
             {review.visibility === "public" && review.author.username && (
-              <Link href={reviewHref(review, true)} className="meta hover:text-burgundy">review page</Link>
+              <Link href={reviewHref(review, true)} className="meta inline-flex min-h-6 items-center hover:text-burgundy">review page</Link>
             )}
           </div>
         </div>

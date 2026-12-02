@@ -16,8 +16,10 @@ import { Stars } from "@/components/ui/stars";
 import { useToast } from "@/components/ui/toast";
 import { bookHref } from "@/lib/book-ref";
 import type { Post, Review, SavedBook } from "@/lib/types";
-import { authorLine, cn, excerpt, plural, timeAgo, tilt } from "@/lib/utils";
+import { TimeAgo } from "@/components/ui/time-ago";
+import { authorLine, cn, excerpt, plural, tilt } from "@/lib/utils";
 import { PostActions } from "./post-actions";
+import { callAction } from "@/lib/call-action";
 
 const VERB: Record<Post["kind"], string> = {
   review: "reviewed",
@@ -47,6 +49,9 @@ function PostMenu({ post, own }: { post: Post; own: boolean }) {
   const [pending, start] = useTransition();
   const toast = useToast();
   const router = useRouter();
+  const { isMuted, setMuted } = useViewer();
+  const muted = isMuted(post.userId);
+  const first = post.author.displayName.split(" ")[0];
   const editHref = post.review ? `/review/${post.review.id}/edit` : post.quote ? `/quotes/${post.quote.id}/edit` : post.list ? `/lists/${post.list.id}/edit` : null;
   return (
     <div className="relative">
@@ -62,15 +67,16 @@ function PostMenu({ post, own }: { post: Post; own: boolean }) {
             className="block w-full px-4 py-2 text-left hover:bg-paper-deep"
             onClick={() =>
               start(async () => {
-                const res = await setMutedAction(post.userId, true);
+                const res = await callAction(setMutedAction, post.userId, !muted);
                 setOpen(false);
                 if (!res.ok) return toast(res.error, "error");
-                toast(`Muted ${post.author.displayName.split(" ")[0]}. Their posts won't show in your feeds.`);
+                setMuted(post.userId, !muted);
+                toast(muted ? `${first} is back in your feeds` : `Muted ${first}. Their posts won't show in your feeds.`);
                 router.refresh();
               })
             }
           >
-            Mute {post.author.displayName.split(" ")[0]}
+            {muted ? `Unmute ${first}` : `Mute ${first}`}
           </button>
           <button role="menuitem" type="button" className="block w-full px-4 py-2 text-left text-burgundy hover:bg-paper-deep" onClick={() => (setOpen(false), setReporting(true))}>
             Report
@@ -98,7 +104,7 @@ function PostMenu({ post, own }: { post: Post; own: boolean }) {
               const what = post.review ? "review" : post.quote ? "quote" : post.list ? "list" : "post";
               if (!confirm(`Delete this ${what}? This can't be undone.`)) return;
               start(async () => {
-                const res = await deletePostAction(post.id);
+                const res = await callAction(deletePostAction, post.id);
                 if (!res.ok) toast(res.error, "error");
                 else {
                   toast("Deleted");
@@ -160,7 +166,7 @@ export function PostCard({ post, nested = false, full = false }: { post: Post; n
         <p className="meta mb-2 flex items-center gap-1.5 pl-1">
           <Repeat2 className="size-3.5 text-sage-deep" />
           <Link href={`/u/${post.author.username}`} className="normal-case tracking-normal text-ink hover:text-burgundy">{post.author.displayName || post.author.username}</Link>
-          reposted · {timeAgo(post.createdAt)}
+          reposted · <TimeAgo iso={post.createdAt} />
         </p>
         <PostCard post={post.repostOf} nested />
       </article>
@@ -181,14 +187,14 @@ export function PostCard({ post, nested = false, full = false }: { post: Post; n
       <div className={cn(surface, post.kind !== "quote" && "p-5 sm:p-6")}>
         {/* header */}
         <header className={cn("flex items-start gap-3", post.kind === "quote" && "mb-3 px-1")}>
-          <Link href={`/u/${post.author.username}`} className="shrink-0"><Avatar profile={post.author} size="sm" /></Link>
+          <Link href={`/u/${post.author.username}`} className="shrink-0"><Avatar profile={post.author} size="sm" /><span className="sr-only">{`${post.author.displayName || post.author.username}'s profile`}</span></Link>
           <div className="min-w-0 flex-1 text-sm leading-snug">
             <p>
               <Link href={`/u/${post.author.username}`} className="font-medium hover:text-burgundy">{post.author.displayName || post.author.username}</Link>{" "}
               <span className="text-ink-soft">{VERB[post.kind]}</span>
             </p>
             <p className="meta mt-0.5 flex flex-wrap items-center gap-x-2 normal-case tracking-normal">
-              <Link href={href} className="hover:text-ink">{timeAgo(post.createdAt)}</Link>
+              <Link href={href} className="inline-flex min-h-6 min-w-6 items-center hover:text-ink"><TimeAgo iso={post.createdAt} /></Link>
               <VisibilityBadge v={post.visibility} />
               {!own && <FollowButton userId={post.author.id} name={post.author.displayName} variant="text" className="uppercase tracking-[0.08em]" />}
             </p>
@@ -253,7 +259,7 @@ export function PostCard({ post, nested = false, full = false }: { post: Post; n
               )}
               {post.book && (
                 <Link href={bookHref(post.book)} className="mt-4 flex items-center gap-3 border border-line bg-card/80 p-2.5 hover:border-ink">
-                  <BookCover title={post.book.title} authors={post.book.authors} coverUrl={post.book.coverUrl} size="sm" />
+                  <BookCover title={post.book.title} authors={post.book.authors} coverUrl={post.book.coverUrl} size="sm" decorative />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-serif text-lg leading-tight">{post.book.title}</p>
                     <p className="meta truncate normal-case tracking-normal">{authorLine(post.book.authors)}</p>

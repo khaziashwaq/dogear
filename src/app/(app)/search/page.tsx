@@ -7,7 +7,8 @@ import { SearchBox } from "@/components/ui/search-box";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { getStore } from "@/lib/auth";
 import type { SavedBook } from "@/lib/types";
-import { searchOpenLibrary } from "@/lib/openlibrary";
+import { trySearchOpenLibrary } from "@/lib/openlibrary";
+import { bookMatchKey } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Search" };
 
@@ -48,12 +49,17 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
 }
 
 async function OpenLibraryResults({ q, local, nothingElse }: { q: string; local: SavedBook[]; nothingElse: boolean }) {
-  const remote = await searchOpenLibrary(q, 24);
-  const seen = new Set(local.flatMap((b) => [b.olWorkId, `${b.title.toLowerCase()}|${b.authors[0]?.toLowerCase()}`]));
-  const fromOL = remote.filter((b) => !seen.has(b.olWorkId) && !seen.has(`${b.title.toLowerCase()}|${b.authors[0]?.toLowerCase()}`));
+  const remote = await trySearchOpenLibrary(q, 24);
+  const seen = new Set(local.flatMap((b) => [b.olWorkId, b.isbn13, bookMatchKey(b)].filter(Boolean)));
+  const fromOL = (remote ?? []).filter((b) => !seen.has(b.olWorkId) && !(b.isbn13 && seen.has(b.isbn13)) && !seen.has(bookMatchKey(b)));
   if (fromOL.length === 0) {
+    if (remote === null) {
+      return nothingElse
+        ? <EmptyState title="Open Library isn’t answering" body={`Nothing on dogear. matches “${q}” yet, and Open Library didn’t respond in time. Try again in a moment.`} />
+        : <p className="meta">Open Library didn&rsquo;t respond — showing books already on dogear.</p>;
+    }
     if (nothingElse) return <EmptyState title={`Nothing for “${q}”`} body="Check the spelling, try just the author's surname, or paste an ISBN." />;
-    return remote.length === 0 ? <p className="meta">Open Library didn&rsquo;t respond — showing books already on dogear.</p> : null;
+    return null;
   }
   return (
     <section>

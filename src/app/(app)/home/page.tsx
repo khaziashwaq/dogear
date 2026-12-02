@@ -30,7 +30,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
   return (
     // --home-chrome: everything on screen besides the three shelves (top bars, banner, page header, cornices,
     // and each shelf's plank and menu row), so the bookcase fits the viewport without scrolling.
-    <div className="mx-auto max-w-[1600px] [--home-chrome:360px] sm:[--home-chrome:340px] md:[--home-chrome:232px]">
+    <div className="mx-auto max-w-[1600px] [--home-chrome:360px] sm:[--home-chrome:340px] lg:[--home-chrome:232px]">
       <h1 className="sr-only">Your shelves</h1>
 
       {/* Keyed on the shelves' contents so a server refresh (e.g. "Add a book" from the create menu) remounts with fresh data. */}

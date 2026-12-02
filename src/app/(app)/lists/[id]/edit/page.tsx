@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ListForm } from "@/components/list/list-form";
 import { getStore, requireViewer } from "@/lib/auth";
+
+export const metadata: Metadata = { title: "Edit list" };
 
 export default async function EditListPage({ params }: PageProps<"/lists/[id]/edit">) {
   const viewer = await requireViewer();

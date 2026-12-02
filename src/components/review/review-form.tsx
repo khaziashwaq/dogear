@@ -12,6 +12,7 @@ import { VisibilitySelect } from "@/components/ui/visibility-select";
 import { bookHref, bookRef } from "@/lib/book-ref";
 import type { Book, Review, Visibility } from "@/lib/types";
 import { authorLine } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 export function ReviewForm({ initialBook, existing, suggestions, initialRating }: { initialBook: Book | null; existing?: Review; suggestions: Book[]; initialRating?: number | null }) {
   const [book, setBook] = useState<Book | null>(existing?.book ?? initialBook);
@@ -32,7 +33,7 @@ export function ReviewForm({ initialBook, existing, suggestions, initialRating }
     if (!book || !body.trim()) return;
     const input = { rating, title: title || null, body, containsSpoilers: spoilers, isReread: reread, visibility };
     start(async () => {
-      const res = existing ? await updateReviewAction(existing.id, input) : await createReviewAction(bookRef(book), input);
+      const res = existing ? await callAction(updateReviewAction, existing.id, input) : await callAction(createReviewAction, bookRef(book), input);
       if (!res.ok) return toast(res.error, "error");
       toast(existing ? "Review updated" : "Review published ✦");
       router.push(res.data.postId ? `/post/${res.data.postId}` : bookHref(res.data.book));
@@ -94,7 +95,7 @@ export function ReviewForm({ initialBook, existing, suggestions, initialRating }
             onClick={() => {
               if (!confirm("Delete this review? Its likes and comments go with it.")) return;
               start(async () => {
-                const res = await deleteReviewAction(existing.id);
+                const res = await callAction(deleteReviewAction, existing.id);
                 if (!res.ok) return toast(res.error, "error");
                 toast("Review deleted");
                 router.push(bookHref(existing.book));

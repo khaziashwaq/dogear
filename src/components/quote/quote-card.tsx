@@ -4,7 +4,8 @@ import { BookCover } from "@/components/book/book-cover";
 import { Avatar } from "@/components/profile/avatar";
 import { bookHref } from "@/lib/book-ref";
 import type { Quote } from "@/lib/types";
-import { authorLine, cn, formatDate } from "@/lib/utils";
+import { LocalDate } from "@/components/ui/time-ago";
+import { authorLine, cn } from "@/lib/utils";
 
 /**
  * An annotation, set like a marked page in a second-hand book: the passage in serif
@@ -89,7 +90,7 @@ export function AnnotationCard({
               <span className="truncate">{quote.author.displayName || `@${quote.author.username}`}</span>
             </Link>
           )}
-          {showAuthor && quote.createdAt && <span className="meta shrink-0 normal-case tracking-normal">{formatDate(quote.createdAt)}</span>}
+          {showAuthor && quote.createdAt && <span className="meta shrink-0 normal-case tracking-normal"><LocalDate iso={quote.createdAt} /></span>}
           <span className="ml-auto flex shrink-0 items-center gap-2">
             {quote.isDraft && <span className="meta rounded-full bg-butter px-2 py-0.5 text-ink">draft</span>}
             {quote.visibility === "followers" && <span className="meta inline-flex items-center gap-1"><Users className="size-3" aria-hidden />followers</span>}

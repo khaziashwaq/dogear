@@ -10,7 +10,7 @@ import { Stars } from "@/components/ui/stars";
 import { getStore, getViewer } from "@/lib/auth";
 import { lookupProfile } from "@/lib/profile-lookup";
 import type { ReadingRecap } from "@/lib/types";
-import { authorLine, cn } from "@/lib/utils";
+import { authorLine, cn, plural } from "@/lib/utils";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -116,7 +116,7 @@ export default async function RecapPage({ params, searchParams }: PageProps<"/u/
             {r.topAuthor && <Fact k="most-read author" v={r.topAuthor.name} n={`${r.topAuthor.count} ${r.topAuthor.count === 1 ? "book" : "books"}`} tone="bg-butter/50" />}
             {r.topGenre && <Fact k="genre you kept returning to" v={r.topGenre.name} n={`${r.topGenre.count} ${r.topGenre.count === 1 ? "book" : "books"}`} tone="bg-rose/40" />}
             {!month && r.busiestMonth && <Fact k="busiest month" v={MONTHS[r.busiestMonth.month - 1]} n={`${r.busiestMonth.count} finished`} tone="bg-sage/40" />}
-            {r.mostHighlighted && <Fact k="most underlined" v={r.mostHighlighted.title} n={`${r.mostHighlighted.count} lines`} tone="bg-paper-deep" />}
+            {r.mostHighlighted && <Fact k="most underlined" v={r.mostHighlighted.title} n={plural(r.mostHighlighted.count, "line")} tone="bg-paper-deep" />}
           </section>
         </div>
       )}

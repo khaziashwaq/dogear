@@ -13,6 +13,7 @@ import { VisibilitySelect } from "@/components/ui/visibility-select";
 import { bookRef } from "@/lib/book-ref";
 import type { Book, Profile, Visibility } from "@/lib/types";
 import { authorLine, cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 export function Composer({ viewer, suggestions, autoFocus }: { viewer: Profile; suggestions: Book[]; autoFocus?: boolean }) {
   const [body, setBody] = useState("");
@@ -32,7 +33,7 @@ export function Composer({ viewer, suggestions, autoFocus }: { viewer: Profile; 
   const submit = () => {
     if (!body.trim() || pageInvalid) return;
     start(async () => {
-      const res = await createPostAction({
+      const res = await callAction(createPostAction, {
         kind,
         body,
         book: book ? bookRef(book) : null,

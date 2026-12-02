@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { ReportReason, ReportTarget } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 const REASONS: { value: ReportReason; label: string; hint: string }[] = [
   { value: "spam", label: "Spam", hint: "Ads, scams, or the same thing over and over" },
@@ -40,7 +41,7 @@ export function ReportDialog({
   const submit = () =>
     start(async () => {
       if (!reason) return;
-      const res = await reportAction({ targetType, targetId, reason, details: details || null });
+      const res = await callAction(reportAction, { targetType, targetId, reason, details: details || null });
       if (!res.ok) return toast(res.error, "error");
       toast("Report sent. Thank you for looking out for other readers.");
       setReason(null);

@@ -14,6 +14,7 @@ import { bookRef } from "@/lib/book-ref";
 import type { Book, ListCoverStyle, ReadingList, SavedBook, Visibility } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ListCover } from "./list-cover";
+import { callAction } from "@/lib/call-action";
 
 const STYLES: { key: ListCoverStyle; swatch: string }[] = [
   { key: "rose", swatch: "bg-rose" }, { key: "sage", swatch: "bg-sage" }, { key: "butter", swatch: "bg-butter" },
@@ -43,7 +44,7 @@ export function ListForm({ existing, initialBooks = [], suggestions = [] }: { ex
         e.preventDefault();
         const input = { title, description: description || null, coverStyle, coverImageUrl, visibility, isRanked };
         start(async () => {
-          const res = existing ? await updateListAction(existing.id, input) : await createListAction(input, books.map(bookRef));
+          const res = existing ? await callAction(updateListAction, existing.id, input) : await callAction(createListAction, input, books.map(bookRef));
           if (!res.ok) return toast(res.error, "error");
           toast(existing ? "List saved" : "List created ✦");
           router.push(`/lists/${res.data.id}`);
@@ -101,7 +102,7 @@ export function ListForm({ existing, initialBooks = [], suggestions = [] }: { ex
             <Button variant="ghost" className="text-burgundy" disabled={pending} onClick={() => {
               if (!confirm("Delete this list? Its likes and comments go too.")) return;
               start(async () => {
-                const res = await deleteListAction(existing.id);
+                const res = await callAction(deleteListAction, existing.id);
                 if (!res.ok) return toast(res.error, "error");
                 toast("List deleted");
                 router.push(`/u/${existing.owner.username}/lists`);

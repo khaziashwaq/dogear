@@ -49,7 +49,7 @@ import type {
   UpdatePostInput,
   UserBook,
 } from "@/lib/types";
-import { normaliseRating, slugify } from "@/lib/utils";
+import { bookMatchKey, matchTitle, normaliseRating, parseIsbn, searchWords, slugify } from "@/lib/utils";
 import { AuthError, NotFoundError, RateLimitError, ValidationError, emptyStats, type DataStore } from "../store";
 import { checkSuggestionInputs, cleanShelves, closedKeys, sortShelf, toSuggestion } from "../shared";
 
@@ -96,6 +96,11 @@ function cursorFilter(cursor: string | null) {
   return `created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${id})`;
 }
 const safeLike = (q: string) => q.replace(/[%_,()*\\]/g, " ").trim();
+
+/** A delete or update that matched nothing (RLS hides what isn't yours): say so instead of "done". */
+function touched(rows: unknown[] | null) {
+  if (!rows?.length) throw new NotFoundError("That's already gone, or it isn't yours to change.");
+}
 
 function fail(error: { message: string; code?: string } | null, fallback = "Something went wrong.") {
   if (!error) return;
@@ -329,6 +334,14 @@ export class SupabaseStore implements DataStore {
       const { data } = await this.sb.from("books").select("*").eq("isbn13", input.isbn13).maybeSingle();
       if (data) return mapBook(data);
     }
+    // Another printing (or Open Library's duplicate record) of a book we already have.
+    const core = safeLike(matchTitle(input.title));
+    if (core) {
+      const { data } = await this.sb.from("books").select("*").ilike("title", `%${core.replace(/ /g, "%")}%`).limit(20);
+      const key = bookMatchKey(input);
+      const same = ((data ?? []) as Row[]).map(mapBook).find((b) => bookMatchKey(b) === key);
+      if (same) return same;
+    }
     const base = slugify(`${input.title} ${input.authors[0] ?? ""}`);
     const { data: clash } = await this.sb.from("books").select("id").eq("slug", base).maybeSingle();
     const slug = clash ? `${base}-${(input.olWorkId ?? crypto.randomUUID().slice(0, 6)).toLowerCase()}` : base;
@@ -346,12 +359,20 @@ export class SupabaseStore implements DataStore {
     return mapBook(data);
   }
   async searchBooks(q: string, limit = 20) {
-    const s = safeLike(q);
-    if (!s) return [];
-    const isbn = s.replace(/[^0-9X]/gi, "");
-    let query = this.sb.from("books").select("*");
-    query = /^97[89]\d{10}$/.test(isbn) ? query.eq("isbn13", isbn) : query.or(`title.ilike.%${s}%,authors.cs.{"${s}"}`);
-    const { data } = await query.limit(limit);
+    const isbn = parseIsbn(q);
+    const words = searchWords(q);
+    if (!isbn && !words.length) return [];
+    const run = (column: "search_text" | "title") => {
+      let query = this.sb.from("books").select("*");
+      if (isbn) query = query.or(`isbn13.eq.${isbn.isbn13}${isbn.isbn10 ? `,isbn10.eq.${isbn.isbn10}` : ""}`);
+      // Every word somewhere in the title, subtitle or authors: "kuang", "babel kuang", "r. f. kuang".
+      else for (const w of words) query = query.ilike(column, `%${w}%`);
+      return query.limit(limit);
+    };
+    let { data, error } = await run("search_text");
+    // Until migration 20261127000000_qa_fixes adds search_text, match titles only rather than fail.
+    if (error?.code === "42703") ({ data, error } = await run("title"));
+    fail(error, "Couldn't search the catalogue");
     return (data ?? []).map(mapBook);
   }
   async booksByGenre(genre: string, limit = 24) {
@@ -505,8 +526,9 @@ export class SupabaseStore implements DataStore {
     };
   }
   async deleteSession(id: string) {
-    const { error } = await this.sb.from("reading_sessions").delete().eq("id", id).eq("user_id", this.me());
+    const { data, error } = await this.sb.from("reading_sessions").delete().eq("id", id).eq("user_id", this.me()).select("id");
     fail(error);
+    touched(data);
   }
 
   // ── reviews ─────────────────────────────────────────────────────────
@@ -547,8 +569,9 @@ export class SupabaseStore implements DataStore {
     return (await this.hydrateReviews([data]))[0];
   }
   async deleteReview(id: string) {
-    const { error } = await this.sb.from("reviews").delete().eq("id", id).eq("user_id", this.me());
+    const { data, error } = await this.sb.from("reviews").delete().eq("id", id).eq("user_id", this.me()).select("id");
     fail(error);
+    touched(data);
   }
 
   // ── quotes ──────────────────────────────────────────────────────────
@@ -620,8 +643,9 @@ export class SupabaseStore implements DataStore {
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([tag, count]) => ({ tag, count }));
   }
   async deleteQuote(id: string) {
-    const { error } = await this.sb.from("quotes").delete().eq("id", id).eq("user_id", this.me());
+    const { data, error } = await this.sb.from("quotes").delete().eq("id", id).eq("user_id", this.me()).select("id");
     fail(error);
+    touched(data);
   }
 
   // ── lists ───────────────────────────────────────────────────────────
@@ -695,8 +719,9 @@ export class SupabaseStore implements DataStore {
     return (await this.hydrateLists([data]))[0];
   }
   async deleteList(id: string) {
-    const { error } = await this.sb.from("lists").delete().eq("id", id).eq("user_id", this.me());
+    const { data, error } = await this.sb.from("lists").delete().eq("id", id).eq("user_id", this.me()).select("id");
     fail(error);
+    touched(data);
   }
   async addBookToList(listId: string, bookId: string, note: string | null) {
     this.me();
@@ -708,12 +733,14 @@ export class SupabaseStore implements DataStore {
     fail(error, "Couldn't add that book");
   }
   async updateListBook(listId: string, bookId: string, note: string | null, imageUrl: string | null) {
-    const { error } = await this.sb.from("list_books").update({ note, image_url: imageUrl }).eq("list_id", listId).eq("book_id", bookId);
+    const { data, error } = await this.sb.from("list_books").update({ note, image_url: imageUrl }).eq("list_id", listId).eq("book_id", bookId).select("book_id");
     fail(error);
+    touched(data);
   }
   async removeBookFromList(listId: string, bookId: string) {
-    const { error } = await this.sb.from("list_books").delete().eq("list_id", listId).eq("book_id", bookId);
+    const { data, error } = await this.sb.from("list_books").delete().eq("list_id", listId).eq("book_id", bookId).select("book_id");
     fail(error);
+    touched(data);
   }
   async reorderList(listId: string, bookIds: string[]) {
     this.me();
@@ -764,12 +791,13 @@ export class SupabaseStore implements DataStore {
   async deletePost(id: string) {
     const me = this.me();
     const { data } = await this.sb.from("posts").select("review_id, quote_id, list_id").eq("id", id).eq("user_id", me).maybeSingle();
-    if (!data) return;
+    touched(data ? [data] : null);
     if (data.review_id) return this.deleteReview(data.review_id);
     if (data.quote_id) return this.deleteQuote(data.quote_id);
     if (data.list_id) return this.deleteList(data.list_id);
-    const { error } = await this.sb.from("posts").delete().eq("id", id).eq("user_id", me);
+    const { data: gone, error } = await this.sb.from("posts").delete().eq("id", id).eq("user_id", me).select("id");
     fail(error);
+    touched(gone);
   }
   async like(postId: string) {
     const { error } = await this.sb.from("likes").upsert({ user_id: this.me(), post_id: postId }, { onConflict: "user_id,post_id", ignoreDuplicates: true });
@@ -854,8 +882,9 @@ export class SupabaseStore implements DataStore {
   }
   async deleteComment(id: string) {
     this.me();
-    const { error } = await this.sb.from("comments").delete().eq("id", id);
+    const { data, error } = await this.sb.from("comments").delete().eq("id", id).select("id");
     fail(error);
+    touched(data);
   }
 
   // ── notifications & passes ──────────────────────────────────────────
@@ -927,8 +956,9 @@ export class SupabaseStore implements DataStore {
     return ((data ?? []) as Row[]).map(mapInvite);
   }
   async deleteInvite(code: string) {
-    const { error } = await this.sb.from("invites").delete().eq("code", code).eq("inviter_id", this.me());
+    const { data, error } = await this.sb.from("invites").delete().eq("code", code).eq("inviter_id", this.me()).select("code");
     fail(error);
+    touched(data);
   }
   async invitePreview(code: string): Promise<InvitePreview | null> {
     const { data, error } = await this.sb.rpc("invite_preview", { p_code: code });

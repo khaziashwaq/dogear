@@ -11,6 +11,7 @@ import { bookRef } from "@/lib/book-ref";
 import { cachedBooks, isAbort, searchBooks } from "@/lib/book-search-client";
 import type { Book, SavedBook } from "@/lib/types";
 import { authorLine, cn } from "@/lib/utils";
+import { callAction } from "@/lib/call-action";
 
 const keyOf = (b: Book) => b.id ?? b.olWorkId ?? `${b.title}|${b.authors[0]}`;
 
@@ -34,8 +35,8 @@ export function OnboardingBooks({
   blurb: string;
   /** How many we encourage (never required). */
   target: number;
-  /** What to search for before the reader types: e.g. a favourite author. */
-  starter: string;
+  /** What to show before the reader types: a favourite author's books, or a favourite genre's best-known. */
+  starter: { kind: "author" | "subject"; value: string } | null;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -46,24 +47,28 @@ export function OnboardingBooks({
   const [busy, setBusy] = useState<string | null>(null);
   const [, start] = useTransition();
   const toast = useToast();
-  const query = q.trim().length >= 2 ? q.trim() : starter;
-  const known = query.length >= 2 ? cachedBooks(query)?.slice(0, 12) : undefined;
+  const typed = q.trim().length >= 2 ? q.trim() : "";
+  const query = typed || starter?.value || "";
+  const scope = typed ? "all" : starter?.kind ?? "all";
+  const known = query.length >= 2 ? cachedBooks(query, scope)?.slice(0, 12) : undefined;
   const results = known ?? fetched;
   const searching = pending && !known;
 
   useEffect(() => {
     if (query.length < 2) return;
-    if (cachedBooks(query)) return; // rendered straight from the cache below
+    if (cachedBooks(query, scope)) return; // rendered straight from the cache below
     // Aborted on the next keystroke, so a slow answer for an older query never lands.
     const ctrl = new AbortController();
     let full = false;
     const t = setTimeout(async () => {
       setSearching(true);
-      searchBooks(query, "catalogue", ctrl.signal)
-        .then((books) => !full && books.length && setResults(books))
-        .catch(() => {});
+      if (scope === "all") {
+        searchBooks(query, "catalogue", ctrl.signal)
+          .then((books) => !full && books.length && setResults(books))
+          .catch(() => {});
+      }
       try {
-        const books = await searchBooks(query, "all", ctrl.signal);
+        const books = await searchBooks(query, scope, ctrl.signal);
         full = true;
         setResults(books.slice(0, 12));
       } catch (e) {
@@ -75,14 +80,15 @@ export function OnboardingBooks({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [query]);
+  }, [query, scope]);
 
   const toggle = (b: Book) => {
     const k = keyOf(b);
     const on = added.get(k);
     setBusy(k);
     start(async () => {
-      const res = await setShelfStatusAction(on ? { id: on.id } : bookRef(b), on ? null : status, {});
+      // "Books you've read" were read at some point, not today: they don't count toward this year.
+      const res = await callAction(setShelfStatusAction, on ? { id: on.id } : bookRef(b), on ? null : status, { undated: status === "read" });
       setBusy(null);
       if (!res.ok) return toast(res.error, "error");
       setAdded((m) => {
@@ -109,7 +115,9 @@ export function OnboardingBooks({
         <input className="field pl-9 pr-10" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title, author or ISBN" autoComplete="off" />
         {searching && results.length > 0 && <PageFlip size="sm" className="absolute right-3 top-1/2 -translate-y-1/2" />}
       </label>
-      {q.trim().length < 2 && starter && <p className="meta -mt-2 normal-case tracking-normal">Starting with {starter}</p>}
+      {!typed && starter && (
+        <p className="meta -mt-2 normal-case tracking-normal">{starter.kind === "author" ? `Starting with ${starter.value}` : `Popular in ${starter.value}`}</p>
+      )}
 
       <ul className="grid max-h-[46dvh] grid-cols-3 gap-x-3 gap-y-4 overflow-y-auto pr-1 sm:grid-cols-4" aria-live="polite">
         {results.map((b) => {

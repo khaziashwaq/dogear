@@ -36,6 +36,7 @@ export function BookCover({
   priority,
   tilt = 0,
   bare = false,
+  decorative = false,
 }: {
   title: string;
   authors: string[];
@@ -46,6 +47,8 @@ export function BookCover({
   tilt?: number;
   /** Fill the parent exactly (no aspect ratio, width or shadow) — for PhysicalBook, which sizes and lights the book itself. */
   bare?: boolean;
+  /** Inside a link or button that already names the book: the cover adds nothing to read out. */
+  decorative?: boolean;
 }) {
   const [failed, setFailed] = useState(!coverUrl);
   const img = useRef<HTMLImageElement>(null);
@@ -68,12 +71,14 @@ export function BookCover({
       )}
       style={tilt ? { transform: `rotate(${tilt}deg)` } : undefined}
     >
+      {/* While a cover loads, its jacket colour shows instead of a blank white box. */}
+      {!failed && coverUrl && <div aria-hidden className="absolute inset-0" style={{ background: p.bg }} />}
       {!failed && coverUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           ref={img}
           src={sized(coverUrl, size)}
-          alt={`Cover of ${title}`}
+          alt={decorative ? "" : `Cover of ${title}`}
           loading={priority ? "eager" : "lazy"}
           decoding="async"
           fetchPriority={priority ? "high" : "auto"}
@@ -84,7 +89,11 @@ export function BookCover({
           }}
         />
       ) : (
-        <div className="absolute inset-0 flex flex-col" style={{ background: p.bg, color: p.fg }} role="img" aria-label={`${title} by ${authorLine(authors)}`}>
+        <div
+          className="absolute inset-0 flex flex-col"
+          style={{ background: p.bg, color: p.fg }}
+          {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": `${title} by ${authorLine(authors)}` })}
+        >
           {pattern === 0 && <div className="absolute inset-x-0 top-[14%] h-px opacity-60" style={{ background: p.fg }} />}
           {pattern === 0 && <div className="absolute inset-x-0 top-[16%] h-px opacity-60" style={{ background: p.fg }} />}
           {pattern === 1 && <div className="absolute -bottom-[20%] -right-[25%] aspect-square w-[85%] rounded-full opacity-30" style={{ background: p.accent }} />}

@@ -37,12 +37,13 @@ export function ShellClient({ viewer, unread, navCollapsed = false, children }: 
 
   return (
     <div className="flex w-full">
-      {/* Desktop sidebar — collapses to an icon rail */}
+      {/* Desktop sidebar — collapses to an icon rail. From 1024px: below that (tablets in portrait) a 240px
+          sidebar left page layouts too narrow, so they get the top bar and bottom tabs instead. */}
       <aside
         id="sidebar"
         data-collapsed={collapsed || undefined}
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line py-7 transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line py-7 transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex",
           collapsed ? "w-[4.25rem] px-2.5" : "w-60 px-5 lg:w-64",
         )}
       >
@@ -109,7 +110,7 @@ export function ShellClient({ viewer, unread, navCollapsed = false, children }: 
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-paper/95 px-4 py-3 backdrop-blur md:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-paper/95 px-4 py-3 backdrop-blur lg:hidden">
           <Logo href={viewer ? "/home" : "/"} size="sm" />
           <div className="flex items-center gap-1">
             <Link href="/search" aria-label="Search" className="rounded-full p-2 text-ink-soft hover:text-ink"><Search className="size-5" strokeWidth={1.6} /></Link>
@@ -131,7 +132,7 @@ export function ShellClient({ viewer, unread, navCollapsed = false, children }: 
             )}
           </div>
         </header>
-        <main id="main" className="min-w-0 flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-16 md:pt-8 lg:px-8">{children}</main>
+        <main id="main" className="min-w-0 flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-16 lg:pt-8">{children}</main>
       </div>
 
       <BottomNav username={username} onCreate={() => (viewer ? setCreating(true) : router.push("/login"))} />

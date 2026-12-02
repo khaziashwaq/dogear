@@ -14,8 +14,9 @@ import { StarInput } from "@/components/ui/stars";
 import { useToast } from "@/components/ui/toast";
 import { bookRef } from "@/lib/book-ref";
 import type { Book, Profile, ReadingList, ShelfStatus, UserBook } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, todayInputValue } from "@/lib/utils";
 import { LogBookDialog } from "./log-book-dialog";
+import { callAction } from "@/lib/call-action";
 
 const STATUSES: { value: ShelfStatus; label: string; icon: typeof BookOpen; done: string }[] = [
   { value: "want_to_read", label: "Want to read", icon: BookMarked, done: "Added to Want to Read" },
@@ -57,7 +58,7 @@ export function ShelfActions({ book, userBook, signedIn, following }: { book: Bo
   ) =>
     start(async () => {
       if (optimistic) showStatus(optimistic.status);
-      const res = await fn();
+      const res = await callAction(fn);
       if (!res.ok) return toast(res.error, "error");
       setUb(res.data.userBook);
       const record = res.data.undo;
@@ -129,7 +130,7 @@ export function ShelfActions({ book, userBook, signedIn, following }: { book: Bo
             if (n != null && book.pageCount && n > book.pageCount) return toast(`This edition has ${book.pageCount} pages.`, "error");
             if (!savedId) return;
             start(async () => {
-              const res = await setProgressAction(savedId, n);
+              const res = await callAction(setProgressAction, savedId, n);
               if (!res.ok) return toast(res.error, "error");
               setUb(res.data);
               toast("Progress saved");
@@ -184,7 +185,7 @@ function AddToListDialog({ open, onClose, book }: { open: boolean; onClose: () =
   const [pending, start] = useTransition();
   const toast = useToast();
   useEffect(() => {
-    if (open && !lists) myListsAction().then((r) => setLists(r.ok ? r.data : []));
+    if (open && !lists) callAction(myListsAction).then((r) => setLists(r.ok ? r.data : []));
   }, [open, lists]);
   return (
     <Dialog open={open} onClose={onClose} title="Add to a list" description={book.title}>
@@ -203,7 +204,7 @@ function AddToListDialog({ open, onClose, book }: { open: boolean; onClose: () =
               className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-paper-deep"
               onClick={() =>
                 start(async () => {
-                  const res = await addToListAction(l.id, bookRef(book), note || null);
+                  const res = await callAction(addToListAction, l.id, bookRef(book), note || null);
                   if (!res.ok) return toast(res.error, "error");
                   toast(`Added to “${l.title}”`);
                   onClose();
@@ -235,7 +236,7 @@ export function PassDialog({ open, onClose, book, following, parentId = null }: 
   useEffect(() => {
     if (q.trim().length < 2) return;
     const t = setTimeout(async () => {
-      const r = await searchReadersAction(q);
+      const r = await callAction(searchReadersAction, q);
       if (r.ok) setResults(r.data);
     }, 250);
     return () => clearTimeout(t);
@@ -265,7 +266,7 @@ export function PassDialog({ open, onClose, book, following, parentId = null }: 
           onSubmit={(e) => {
             e.preventDefault();
             start(async () => {
-              const res = await sendRecommendationAction({ recipientId: to.id, book: bookRef(book), message, parentId });
+              const res = await callAction(sendRecommendationAction, { recipientId: to.id, book: bookRef(book), message, parentId });
               if (!res.ok) return toast(res.error, "error");
               toast(`Passed to ${to.displayName} ✉`);
               setTo(null);
@@ -291,7 +292,7 @@ export function PassDialog({ open, onClose, book, following, parentId = null }: 
 }
 
 function LogDialog({ open, onClose, book, onDone }: { open: boolean; onClose: () => void; book: Book; onDone: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInputValue();
   const [status, setStatus] = useState<"finished" | "reading" | "abandoned">("finished");
   const [startedOn, setStartedOn] = useState("");
   const [finishedOn, setFinishedOn] = useState(today);
@@ -308,9 +309,9 @@ function LogDialog({ open, onClose, book, onDone }: { open: boolean; onClose: ()
           e.preventDefault();
           if (invalid) return;
           start(async () => {
-            const b = await ensureBookAction(bookRef(book));
+            const b = await callAction(ensureBookAction, bookRef(book));
             if (!b.ok) return toast(b.error, "error");
-            const res = await addSessionAction({
+            const res = await callAction(addSessionAction, {
               bookId: b.data.id, status, startedOn: startedOn || null, finishedOn: status === "reading" ? null : finishedOn || null, isReread, notes: notes || null,
             });
             if (!res.ok) return toast(res.error, "error");
@@ -374,9 +375,9 @@ function ShelvesDialog({ open, onClose, book, current, onSaved }: { open: boolea
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const b = await ensureBookAction(bookRef(book));
+            const b = await callAction(ensureBookAction, bookRef(book));
             if (!b.ok) return toast(b.error, "error");
-            const res = await setCustomShelvesAction(b.data.id, shelves);
+            const res = await callAction(setCustomShelvesAction, b.data.id, shelves);
             if (!res.ok) return toast(res.error, "error");
             onSaved(res.data);
             toast("Shelves saved");

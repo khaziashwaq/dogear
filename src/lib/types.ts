@@ -87,6 +87,8 @@ export interface Book {
   moods: string[];
   /** Cleaned Open Library subject headings (themes, settings, forms), when known. Used for suggestions. */
   subjects?: string[];
+  /** Server signature over an Open Library record not yet in our catalogue (see lib/book-sig.ts). */
+  sig?: string;
 }
 
 /** A book that definitely exists in our catalogue. */

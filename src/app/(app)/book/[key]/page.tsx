@@ -15,14 +15,15 @@ import { Chip } from "@/components/ui/chip";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Stars } from "@/components/ui/stars";
 import { getStore, getViewer } from "@/lib/auth";
-import { lookupBook } from "@/lib/book-lookup";
+import { lookupBookPage } from "@/lib/book-lookup";
 import { emptyStats } from "@/lib/data/store";
 import { authorLine, cn, plural } from "@/lib/utils";
 
 const editionParam = (v: unknown) => (typeof v === "string" && /^OL\d+M$/.test(v) ? v : null);
 
 export async function generateMetadata({ params, searchParams }: PageProps<"/book/[key]">): Promise<Metadata> {
-  const book = await lookupBook((await params).key, editionParam((await searchParams).edition));
+  const book = await lookupBookPage((await params).key, editionParam((await searchParams).edition));
+  if (book === "unavailable") return { title: "Open Library is slow right now" };
   if (!book) return { title: "Book not found" };
   return { title: `${book.title} by ${authorLine(book.authors)}`, description: book.description?.slice(0, 160) };
 }
@@ -40,7 +41,8 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
   const sp = await searchParams;
   const sort = SORTS.find((s) => s.key === sp.sort)?.key ?? "recent";
   const msort = sp.marks === "recent" ? "recent" : "popular";
-  const book = await lookupBook(key, editionParam(sp.edition));
+  const book = await lookupBookPage(key, editionParam(sp.edition));
+  if (book === "unavailable") return <OpenLibrarySlow href={`/book/${key}${sp.edition ? `?edition=${editionParam(sp.edition) ?? ""}` : ""}`} />;
   if (!book) notFound();
   if (book.slug && key !== book.slug) redirect(`/book/${book.slug}`);
 
@@ -273,6 +275,20 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
             </section>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** A book that's only on Open Library, which didn't answer in time: not "not found", just not yet. */
+function OpenLibrarySlow({ href }: { href: string }) {
+  return (
+    <div className="mx-auto max-w-xl py-16 text-center">
+      <h1 className="text-4xl">Open Library is slow right now</h1>
+      <p className="mt-3 text-ink-soft">This book isn&rsquo;t on dogear. yet, so its details come from Open Library, which didn&rsquo;t answer in time.</p>
+      <div className="mt-6 flex justify-center gap-3">
+        <ButtonLink href={href}>Try again</ButtonLink>
+        <ButtonLink href="/search" variant="paper">Search instead</ButtonLink>
       </div>
     </div>
   );

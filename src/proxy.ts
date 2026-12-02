@@ -39,8 +39,20 @@ function contentSecurityPolicy(nonce: string) {
 }
 
 export async function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl;
-  if (PRIVATE.some((p) => pathname === p || pathname.startsWith(p + "/")) && !hasSession(request)) {
+  const { pathname, search, searchParams } = request.nextUrl;
+  // When Supabase can't use the callback URL it was given (not on the redirect allowlist), it sends the
+  // reader to the Site URL instead: finish the sign-in there rather than silently dropping the code.
+  if (isSupabaseConfigured && pathname === "/" && (searchParams.has("code") || searchParams.has("error_description"))) {
+    const url = request.nextUrl.clone();
+    const code = searchParams.get("code");
+    url.pathname = code ? "/auth/callback" : "/login";
+    url.search = code ? `?code=${encodeURIComponent(code)}` : "?error=callback";
+    return NextResponse.redirect(url);
+  }
+  // Only page loads are sent to sign in. A server action posted from a page whose session has since
+  // expired must reach the action, which answers "sign in again" (a redirect here broke the page).
+  const navigation = request.method === "GET" || request.method === "HEAD";
+  if (navigation && PRIVATE.some((p) => pathname === p || pathname.startsWith(p + "/")) && !hasSession(request)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
@@ -51,6 +63,8 @@ export async function proxy(request: NextRequest) {
   const csp = contentSecurityPolicy(nonce);
   const withHeaders = (h: Headers) => {
     h.set("x-nonce", nonce);
+    // For the app shell's "does this record exist?" check, which must run before anything streams.
+    h.set("x-pathname", pathname);
     h.set("Content-Security-Policy", csp);
     return h;
   };

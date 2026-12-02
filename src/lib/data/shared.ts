@@ -25,7 +25,8 @@ export function sortShelf(rows: UserBook[], sort: NonNullable<ShelfQuery["sort"]
 
 export function compatibilityScore(shared: { a: number | null; b: number | null }[], sharedGenres: number) {
   const rated = shared.filter((s) => s.a != null && s.b != null);
-  const agreement = rated.length ? 60 * (1 - rated.reduce((s, r) => s + Math.abs(r.a! - r.b!), 0) / rated.length / 4.5) : 25;
+  // Rating agreement only counts when there's something in common (same as public.reading_compatibility).
+  const agreement = rated.length ? 60 * (1 - rated.reduce((s, r) => s + Math.abs(r.a! - r.b!), 0) / rated.length / 4.5) : shared.length ? 25 : 0;
   return Math.round(Math.min(100, Math.max(0, agreement + Math.min(25, shared.length * 5) + Math.min(15, sharedGenres * 5))));
 }
 

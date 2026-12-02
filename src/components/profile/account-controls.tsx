@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { Profile } from "@/lib/types";
+import { callAction } from "@/lib/call-action";
 
 /** Readers you've blocked or muted, each with a way back. */
 export function SafetyList({ people, kind }: { people: Profile[]; kind: "blocked" | "muted" }) {
@@ -33,7 +34,7 @@ export function SafetyList({ people, kind }: { people: Profile[]; kind: "blocked
             disabled={pending}
             onClick={() =>
               start(async () => {
-                const res = kind === "blocked" ? await setBlockedAction(p.id, false) : await setMutedAction(p.id, false);
+                const res = kind === "blocked" ? await callAction(setBlockedAction, p.id, false) : await callAction(setMutedAction, p.id, false);
                 if (!res.ok) return toast(res.error, "error");
                 setList((l) => l.filter((x) => x.id !== p.id));
                 toast(kind === "blocked" ? `Unblocked ${p.displayName}` : `Unmuted ${p.displayName}`);
@@ -77,7 +78,7 @@ export function DeleteAccount({ username }: { username: string }) {
             onClick={() =>
               start(async () => {
                 setError(null);
-                const res = await deleteAccountAction(typed);
+                const res = await callAction(deleteAccountAction, typed);
                 // On success the action signs out and redirects; we only get here on failure.
                 if (res && !res.ok) setError(res.error);
               })

@@ -5,7 +5,7 @@ import type { Book } from "@/lib/types";
 const cache = new Map<string, Book[]>();
 const MAX_CACHED = 100;
 
-export type BookSearchScope = "catalogue" | "all";
+export type BookSearchScope = "catalogue" | "all" | "author" | "subject";
 
 export async function searchBooks(q: string, scope: BookSearchScope, signal?: AbortSignal): Promise<Book[]> {
   const query = q.trim().toLowerCase();
@@ -27,8 +27,8 @@ export async function searchBooks(q: string, scope: BookSearchScope, signal?: Ab
 }
 
 /** The full result, if this query was already searched: lets a picker skip the loading state entirely. */
-export function cachedBooks(q: string): Book[] | undefined {
-  return cache.get(`all:${q.trim().toLowerCase()}`);
+export function cachedBooks(q: string, scope: BookSearchScope = "all"): Book[] | undefined {
+  return cache.get(`${scope}:${q.trim().toLowerCase()}`);
 }
 
 export const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
